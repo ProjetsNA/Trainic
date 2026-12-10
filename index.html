@@ -25,15 +25,17 @@
     <!-- Ride screen: the big gauge and the numbers around it. -->
     <section id="ride" class="screen" hidden>
       <header class="ride-head">
-        <div class="devices" data-devices></div>
-        <div class="time" id="time">0:00</div>
-        <div class="actions">
-          <button id="mini" class="ghost" title="Small floating window, for watching something else">Mini</button>
-          <button id="fullscreen" class="ghost" title="Full screen">Full screen</button>
-          <button id="pause" class="ghost" title="Pause (Esc)">Pause</button>
+        <!-- Top left: the workout plan, in writing (only with a workout). -->
+        <div class="plan empty" id="plan">
+          <div class="workout-line" id="workout-line"></div>
+          <div id="block-list"></div>
         </div>
+        <div class="time-col">
+          <div class="time" id="time">0:00</div>
+          <p id="hint" class="hint">Start pedaling to begin</p>
+        </div>
+        <div class="devices" data-devices></div>
       </header>
-      <p id="hint" class="hint">Start pedaling to begin</p>
       <div class="dash">
         <div class="side">
           <div class="metric" id="hr-box">
@@ -53,14 +55,14 @@
         </div>
       </div>
 
-      <!-- The ride so far; with a synced workout, the whole plan and what's left. -->
-      <div class="live-chart" id="live-chart-wrap">
-        <div class="chart-col">
-          <div class="workout-line" id="workout-line" hidden></div>
-          <div id="live-chart"></div>
-        </div>
-        <div class="block-col" id="block-list" hidden></div>
+      <div class="ride-menu">
+        <button id="mini" class="ghost" title="Small floating window, for watching something else">Mini</button>
+        <button id="fullscreen" class="ghost" title="Full screen">Full screen</button>
+        <button id="pause" class="ghost" title="Pause (Esc)">Pause</button>
       </div>
+
+      <!-- Full width: the ride so far; with a workout, the whole plan and what's left. -->
+      <div class="live-chart" id="live-chart"></div>
 
       <!-- Pause mode: after 10 s without pedaling, or Esc. -->
       <div id="recap" class="recap" hidden>

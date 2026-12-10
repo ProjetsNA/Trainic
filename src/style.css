@@ -64,8 +64,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /* ---------- Ride ---------- */
 
 #ride { padding: 16px 24px; }
-.ride-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; }
-.ride-head .actions { display: flex; gap: 8px; justify-content: flex-end; }
+.ride-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: start; gap: 12px; }
 .time { font-size: clamp(2rem, 6vh, 4.5rem); font-weight: 700; }
 .hint { text-align: center; color: var(--muted); margin: 4px 0 0; }
 
@@ -90,7 +89,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 @media (max-width: 700px), (max-height: 520px) {
   #ride { padding: 8px 12px; }
   .ride-head { grid-template-columns: 1fr; justify-items: center; }
-  .ride-head .devices, .ride-head .actions, .side:last-child, .sub, .live-chart { display: none; }
+  .ride-head .devices, .ride-head .plan, .ride-menu, .side:last-child, .sub, .live-chart { display: none; }
   .time { font-size: clamp(1.4rem, 9vh, 2.6rem); }
   .dash { grid-template-columns: 1fr; gap: 4px; }
   .center { order: -1; }
@@ -129,19 +128,24 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
 
 /* ---------- Live chart ---------- */
 
-.live-chart { padding: 0 0 6px; display: grid; grid-template-columns: 1fr; gap: 16px; align-items: end; }
-.live-chart.with-blocks { grid-template-columns: 1fr minmax(260px, 24vw); }
+.live-chart { padding-bottom: 6px; }
+.live-chart .ride-chart { height: clamp(90px, 18vh, 200px); }
+.workout-line { color: var(--muted); font-size: clamp(0.95rem, 2.2vh, 1.3rem); margin-bottom: 6px; }
+.plan-step { opacity: 0.3; }
+.now-line { stroke: var(--text); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.done-bar { opacity: 0.9; }
+.plan.empty { visibility: hidden; }
+.ride-menu { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 8px; }
+.plan { justify-self: start; width: min(380px, 30vw); }
+.plan #block-list { max-height: 24vh; overflow-y: auto; }
+.time-col { display: flex; flex-direction: column; align-items: center; }
+.ride-head > .devices { justify-self: end; }
 .blocks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: clamp(0.85rem, 1.9vh, 1.1rem); }
 .blocks li { padding: 5px 10px; border-radius: 6px; color: var(--muted); display: flex; justify-content: space-between; gap: 10px; }
 .blocks li.done { opacity: 0.4; text-decoration: line-through; }
 .blocks li.current { background: var(--panel); color: var(--text); font-weight: 600; border-left: 3px solid var(--accent); }
 .block-left { color: var(--accent); white-space: nowrap; }
 .pause-blocks { width: 100%; margin-top: 14px; }
-.live-chart .ride-chart { height: clamp(90px, 18vh, 200px); }
-.workout-line { color: var(--muted); font-size: clamp(0.95rem, 2.2vh, 1.3rem); margin-bottom: 6px; }
-.plan-step { opacity: 0.3; }
-.now-line { stroke: var(--text); stroke-width: 2; vector-effect: non-scaling-stroke; }
-.done-bar { opacity: 0.9; }
 
 /* ---------- Pause extras ---------- */
 

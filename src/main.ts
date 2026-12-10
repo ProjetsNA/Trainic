@@ -142,9 +142,8 @@ function renderRide(): void {
       $('workout-line').textContent = `${workout.name} · ${formatDuration(left)} left`;
       $('block-list').replaceChildren(renderBlockList(workout, seconds));
     }
-    $('workout-line').hidden = !workout;
-    $('block-list').hidden = !workout;
-    $('live-chart-wrap').classList.toggle('with-blocks', !!workout);
+    $('plan').classList.toggle('empty', !workout);
+    $('block-list').querySelector('.current')?.scrollIntoView({ block: 'nearest' });
   }
   const st = liveStats!;
   const has = seconds > 0;
