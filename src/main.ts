@@ -157,7 +157,6 @@ function renderRide(): void {
   $('hr').textContent = n(hr);
   const hz = hr === null ? null : hrZone(hr, settings);
   $('hr-zone').textContent = hz ? `· Z${hz.n}` : '';
-  $('hr').style.color = hz?.color ?? '';
   $('cadence').textContent = n(cadence);
   $('power-sub').textContent = has ? `avg ${n(st.avgPower)} · NP ${n(st.np)} · max ${n(st.maxPower)}` : '';
   $('hr-sub').textContent = has && st.avgHr !== null ? `avg ${n(st.avgHr)} · max ${n(st.maxHr)}` : '';
@@ -182,7 +181,6 @@ function renderRide(): void {
     cadence,
     time: formatDuration(seconds),
     zone: power === null ? null : powerZone(power, settings),
-    hrColor: hz?.color ?? null,
     paused,
   });
 }

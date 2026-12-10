@@ -10,7 +10,6 @@ interface MiniData {
   cadence: number | null;
   time: string;
   zone: Zone | null;
-  hrColor: string | null;
   paused: boolean;
 }
 
@@ -60,7 +59,6 @@ export function updateMini(d: MiniData): void {
   q('[data-power]').textContent = fmt(d.power);
   q('[data-zone]').textContent = d.zone ? `W · Z${d.zone.n}` : 'W';
   q('[data-hr]').textContent = fmt(d.hr);
-  q('[data-hr]').style.color = d.hrColor ?? '';
   q('[data-cad]').textContent = fmt(d.cadence);
   q('[data-time]').textContent = d.paused ? `Paused · ${d.time}` : d.time;
   const lit = !!d.zone && !d.paused;
