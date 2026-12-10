@@ -40,3 +40,25 @@ export function downloadFit(ride: Pick<SavedRide, 'name' | 'fit'>): void {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
+
+// All-time best power curve, merged after every saved ride.
+const BEST_KEY = 'trainic.bestCurve';
+
+export function loadBestCurve(): Record<number, number> | null {
+  try {
+    const raw = localStorage.getItem(BEST_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function mergeCurves(a: Record<number, number> | null, b: Record<number, number>): Record<number, number> {
+  const out: Record<number, number> = { ...(a ?? {}) };
+  for (const [d, w] of Object.entries(b)) out[Number(d)] = Math.max(out[Number(d)] ?? 0, w);
+  return out;
+}
+
+export function saveBestCurve(curve: Record<number, number>): void {
+  localStorage.setItem(BEST_KEY, JSON.stringify(mergeCurves(loadBestCurve(), curve)));
+}

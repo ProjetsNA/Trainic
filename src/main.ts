@@ -4,10 +4,10 @@ import { getAverage, getReading } from './live';
 import { Recorder, clearDraft, loadDraft, type RideData } from './recorder';
 import { hrZone, loadSettings, powerZone, saveSettings, POWER_ZONES } from './settings';
 import { computeStats, formatDuration, type RideStats } from './stats';
-import { renderChart } from './chart';
+import { renderChart, renderPowerCurve, powerCurve } from './chart';
 import { createGauge } from './gauge';
 import { openMini, closeMini, updateMini } from './mini';
-import { saveRide, downloadFit } from './storage';
+import { saveRide, downloadFit, loadBestCurve, mergeCurves, saveBestCurve } from './storage';
 import { simEnabled, startSim } from './sim';
 import { DEMO_WORKOUT, renderBlockList, totalSeconds, type Workout } from './workout';
 
@@ -206,13 +206,13 @@ function renderRecap(): void {
     ['Work', `${n(s.kj)} kJ`],
   ];
   $('recap-grid').replaceChildren(...cells.map(([label, value]) => cell(label, value)));
-  $('chart').replaceChildren(renderChart(recorder.data.samples, settings, workout));
+  // Leave the curve alone while the pointer is reading it.
+  if (!$('chart').matches(':hover')) {
+    const ride = powerCurve(recorder.data.samples);
+    $('chart').replaceChildren(renderPowerCurve(ride, mergeCurves(loadBestCurve(), ride)));
+  }
   $('pause-blocks').hidden = !workout;
   if (workout) $('pause-blocks').replaceChildren(renderBlockList(workout, recorder.movingSeconds));
-  const label = (sec: number) => (sec < 60 ? `${sec}s` : `${sec / 60}min`);
-  $('best').replaceChildren(
-    ...s.best.filter((b) => b.watts !== null).map((b) => cell(`Best ${label(b.seconds)}`, `${n(b.watts)} W`)),
-  );
   const total = s.zoneSeconds.reduce((a, b) => a + b, 0) || 1;
   $('zone-bar').replaceChildren(...s.zoneSeconds.map((sec, i) => {
     const seg = document.createElement('span');
@@ -326,6 +326,7 @@ async function finishRide(data: RideData): Promise<void> {
   const pad = (x: number) => String(x).padStart(2, '0');
   const name = `Trainic ${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())} ${pad(start.getHours())}h${pad(start.getMinutes())}`;
   const fit = buildFit(data, stats, settings);
+  saveBestCurve(powerCurve(data.samples));
   const ride = { id: start.toISOString(), name, fit, seconds: stats.seconds, avgPower: stats.avgPower, uploaded: false };
   await saveRide(ride).catch((err) => console.warn('Could not keep the ride in the browser', err));
   clearDraft();
