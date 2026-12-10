@@ -125,6 +125,10 @@ const n = (v: number | null) => (v === null ? '--' : String(Math.round(v)));
 
 let liveStats: RideStats | null = null;
 let liveStatsAt = -1;
+let recapAt = -1;
+let menuOpen = false;
+let menuFromAuto = false;
+let lastState: string = 'waiting';
 
 function renderRide(): void {
   if (!recorder) return;
@@ -161,9 +165,15 @@ function renderRide(): void {
   $('hint').hidden = recorder.state !== 'waiting';
 
   const paused = recorder.state === 'paused' || recorder.state === 'autopaused';
-  $('pause').textContent = paused ? 'Continue' : 'Pause';
-  if (paused && $('recap').hidden) renderRecap();
-  $('recap').hidden = !paused;
+  $('pause-sign').hidden = !paused;
+  // An auto pause opens the menu once; closing it leaves the pause sign on the gauge.
+  // Pedaling again closes it, if the auto pause opened it.
+  if (recorder.state === 'autopaused' && lastState !== 'autopaused') menuOpen = menuFromAuto = true;
+  if (recorder.state === 'running' && lastState === 'autopaused' && menuFromAuto) menuOpen = menuFromAuto = false;
+  lastState = recorder.state;
+  const showMenu = menuOpen;
+  if (showMenu && ($('recap').hidden || liveStatsAt !== recapAt)) renderRecap();
+  $('recap').hidden = !showMenu;
 
   updateMini({
     power,
@@ -178,8 +188,12 @@ function renderRide(): void {
 
 function renderRecap(): void {
   if (!recorder) return;
+  recapAt = liveStatsAt;
   const s = computeStats(recorder.data.samples, settings);
-  $('recap-title').textContent = recorder.state === 'autopaused' ? 'Paused · pedal or press Continue' : 'Paused';
+  $('recap-title').textContent =
+    recorder.state === 'autopaused' ? 'Paused · pedal to continue'
+    : recorder.state === 'paused' ? 'Paused · space bar to continue'
+    : 'Recording';
   const cells: [string, string][] = [
     ['Time', formatDuration(s.seconds)],
     ['Avg power', `${n(s.avgPower)} W`],
@@ -206,7 +220,7 @@ function renderRecap(): void {
     seg.title = `Z${i + 1}: ${formatDuration(sec)}`;
     return seg;
   }));
-  showShortPrompt(false);
+  if ($('recap').hidden) showShortPrompt(false);
 }
 
 function cell(label: string, value: string): HTMLElement {
@@ -228,12 +242,20 @@ function showShortPrompt(show: boolean): void {
 
 function togglePause(): void {
   if (!recorder) return;
-  if (recorder.state === 'paused' || recorder.state === 'autopaused') recorder.resume();
+  if (recorder.state === 'paused') recorder.resume();
   else recorder.pause();
 }
 
-$('pause').onclick = togglePause;
-$('resume').onclick = () => recorder?.resume();
+function setMenu(open: boolean): void {
+  menuOpen = open;
+  menuFromAuto = false;
+  if (!open) showShortPrompt(false);
+  renderRide();
+}
+
+$('menu').onclick = () => setMenu(!menuOpen);
+$('resume').onclick = () => setMenu(false);
+
 const SHORT_RIDE_S = 300;
 
 function quit(save: boolean): void {
@@ -256,7 +278,10 @@ $('short-back').onclick = () => showShortPrompt(false);
 
 document.addEventListener('keydown', (e) => {
   if (!recorder || $<HTMLDialogElement>('settings').open) return;
-  if (e.code === 'Escape' || (e.code === 'Space' && !(e.target instanceof HTMLInputElement))) {
+  if (e.code === 'Escape') {
+    e.preventDefault();
+    setMenu(!menuOpen);
+  } else if (e.code === 'Space' && !(e.target instanceof HTMLInputElement)) {
     e.preventDefault();
     togglePause();
   }
@@ -276,6 +301,8 @@ $('mini').onclick = () => openMini().catch((err) => alert(`The mini window needs
 
 function endRide(): void {
   recorder = null;
+  menuOpen = false;
+  lastState = 'waiting';
   workout = null;
   liveStatsAt = -1;
   closeMini();

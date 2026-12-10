@@ -44,7 +44,10 @@
           </div>
         </div>
         <div class="center">
-          <div id="gauge-slot"></div>
+          <div class="gauge-wrap">
+            <div id="gauge-slot"></div>
+            <div class="pause-sign" id="pause-sign" hidden><span></span><span></span></div>
+          </div>
           <span class="sub" id="power-sub"></span>
         </div>
         <div class="side">
@@ -58,13 +61,13 @@
       <div class="ride-menu">
         <button id="mini" class="ghost" title="Small floating window, for watching something else">Mini</button>
         <button id="fullscreen" class="ghost" title="Full screen">Full screen</button>
-        <button id="pause" class="ghost" title="Pause (Esc)">Pause</button>
+        <button id="menu" class="ghost" title="Menu (Esc). Space bar pauses.">Menu</button>
       </div>
 
       <!-- Full width: the ride so far; with a workout, the whole plan and what's left. -->
       <div class="live-chart" id="live-chart"></div>
 
-      <!-- Pause mode: after 10 s without pedaling, or Esc. -->
+      <!-- Menu: Esc or the Menu button, any time; also shown on an auto pause. Recording carries on unless paused. -->
       <div id="recap" class="recap" hidden>
         <div class="recap-card">
           <h2 id="recap-title">Paused</h2>
@@ -74,7 +77,7 @@
           <div class="best" id="best"></div>
           <div class="zone-bar" id="zone-bar"></div>
           <div class="recap-actions" id="pause-actions">
-            <button id="resume" class="choice primary">Continue</button>
+            <button id="resume" class="choice primary">Back to ride</button>
             <button id="finish" class="choice">Quit and save</button>
           </div>
           <div class="recap-actions" id="short-actions" hidden>

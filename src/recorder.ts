@@ -1,6 +1,6 @@
 // Records one sample per second. The clock starts on the first pedal stroke and
-// pauses on its own after 10 s without pedaling (pedaling again resumes). A
-// manual pause holds until you press Continue. Coasting time counts as 0 W.
+// pauses on its own after 10 s without pedaling; pedaling again resumes it.
+// A forced pause (space bar) holds, even while pedaling, until you lift it.
 
 import { getReading } from './live';
 
@@ -57,12 +57,9 @@ export class Recorder {
     this.onChange();
   }
 
-  /** Back to riding now. Until you pedal again, the time counts at 0 W. */
+  /** Ends a forced pause. The clock starts again on the next pedal stroke. */
   resume(): void {
-    if (this.state === 'paused' || this.state === 'autopaused') {
-      this.state = 'running';
-      this.data.events.push({ ts: Date.now(), type: 'start' });
-    }
+    if (this.state === 'paused') this.state = 'autopaused';
     this.idleSeconds = 0;
     this.onChange();
   }
