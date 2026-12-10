@@ -3,13 +3,75 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0b0d10" />
     <title>Trainic</title>
   </head>
   <body>
-    <main>
-      <h1>Trainic</h1>
-      <p id="status">Checking Bluetooth support…</p>
-    </main>
+    <!-- Start screen: two choices, nothing else. -->
+    <section id="home" class="screen">
+      <header class="home-head">
+        <h1>Trainic</h1>
+        <button id="open-settings" class="ghost" title="Settings">FTP <span id="ftp-label"></span> W · Max HR <span id="maxhr-label"></span></button>
+      </header>
+      <div class="devices" data-devices></div>
+      <p id="bt-warning" class="warning" hidden>Bluetooth isn't available here. Use Chrome on your Mac.</p>
+      <div id="banner" class="banner" hidden></div>
+      <div class="choices">
+        <button id="free-ride" class="choice primary">Free ride</button>
+        <button id="workout" class="choice" disabled>Today's workout<small>Nolio sync comes in a later stage</small></button>
+      </div>
+    </section>
+
+    <!-- Ride screen: the big gauge and the numbers around it. -->
+    <section id="ride" class="screen" hidden>
+      <header class="ride-head">
+        <div class="devices" data-devices></div>
+        <div class="time" id="time">0:00</div>
+        <div class="actions">
+          <button id="mini" class="ghost" title="Small floating window, for watching something else">Mini</button>
+          <button id="fullscreen" class="ghost" title="Full screen">Full screen</button>
+          <button id="pause" class="ghost" title="Pause (space bar)">Pause</button>
+        </div>
+      </header>
+      <p id="hint" class="hint">Start pedaling to begin</p>
+      <div class="dash">
+        <div class="side">
+          <div class="metric" id="hr-box"><span class="value" id="hr">--</span><span class="label">bpm <span id="hr-zone"></span></span></div>
+        </div>
+        <div class="center" id="gauge-slot"></div>
+        <div class="side">
+          <div class="metric"><span class="value" id="cadence">--</span><span class="label">rpm</span></div>
+        </div>
+      </div>
+      <div class="footer-stats"><span>Avg <b id="avg-power">--</b> W</span></div>
+
+      <!-- Shown whenever the ride is paused. -->
+      <div id="recap" class="recap" hidden>
+        <div class="recap-card">
+          <h2 id="recap-title">Paused</h2>
+          <div class="recap-grid" id="recap-grid"></div>
+          <div class="zone-bar" id="zone-bar"></div>
+          <div class="recap-actions">
+            <button id="resume" class="choice primary">Resume</button>
+            <button id="finish" class="choice">Finish and save</button>
+          </div>
+          <button id="discard" class="link">Discard this ride</button>
+        </div>
+      </div>
+    </section>
+
+    <dialog id="settings">
+      <form method="dialog" class="settings-form">
+        <h2>Settings</h2>
+        <label>FTP (watts) <input id="ftp" type="number" min="50" max="600" required /></label>
+        <label>Max heart rate (bpm) <input id="maxhr" type="number" min="120" max="230" required /></label>
+        <div class="recap-actions">
+          <button value="cancel" class="choice" formnovalidate>Cancel</button>
+          <button value="save" class="choice primary">Save</button>
+        </div>
+      </form>
+    </dialog>
+
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

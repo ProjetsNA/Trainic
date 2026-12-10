@@ -11,6 +11,17 @@ npm run dev
 
 Web Bluetooth needs a secure context: `localhost` works for development, and deploys are served over HTTPS.
 
+## Try it without a trainer
+
+Add `?sim` to the URL (for example `http://localhost:5173/?sim`) to ride with simulated power, cadence and heart rate.
+
+## How it works
+
+- `src/ble.ts`: trainer (FTMS, or Cycling Power as a fallback) and heart rate strap over Web Bluetooth, with auto-reconnect.
+- `src/recorder.ts`: one sample per second; starts when you pedal, pauses on its own after 3 s without pedaling.
+- `src/fit.ts`: FIT activity file, built with Garmin's FIT SDK.
+- `src/mini.ts`: the floating mini window (Chrome Document Picture-in-Picture).
+
 ## Deploy
 
 Hosted on Vercel. Every push to `main` deploys to production, and every pull request gets its own preview URL.
