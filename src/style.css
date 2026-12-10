@@ -129,7 +129,14 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
 
 /* ---------- Live chart ---------- */
 
-.live-chart { padding: 0 0 6px; }
+.live-chart { padding: 0 0 6px; display: grid; grid-template-columns: 1fr; gap: 16px; align-items: end; }
+.live-chart.with-blocks { grid-template-columns: 1fr minmax(260px, 24vw); }
+.blocks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: clamp(0.85rem, 1.9vh, 1.1rem); }
+.blocks li { padding: 5px 10px; border-radius: 6px; color: var(--muted); display: flex; justify-content: space-between; gap: 10px; }
+.blocks li.done { opacity: 0.4; text-decoration: line-through; }
+.blocks li.current { background: var(--panel); color: var(--text); font-weight: 600; border-left: 3px solid var(--accent); }
+.block-left { color: var(--accent); white-space: nowrap; }
+.pause-blocks { width: 100%; margin-top: 14px; }
 .live-chart .ride-chart { height: clamp(90px, 18vh, 200px); }
 .workout-line { color: var(--muted); font-size: clamp(0.95rem, 2.2vh, 1.3rem); margin-bottom: 6px; }
 .plan-step { opacity: 0.3; }

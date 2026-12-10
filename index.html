@@ -54,9 +54,12 @@
       </div>
 
       <!-- The ride so far; with a synced workout, the whole plan and what's left. -->
-      <div class="live-chart">
-        <div class="workout-line" id="workout-line" hidden></div>
-        <div id="live-chart"></div>
+      <div class="live-chart" id="live-chart-wrap">
+        <div class="chart-col">
+          <div class="workout-line" id="workout-line" hidden></div>
+          <div id="live-chart"></div>
+        </div>
+        <div class="block-col" id="block-list" hidden></div>
       </div>
 
       <!-- Pause mode: after 10 s without pedaling, or Esc. -->
@@ -65,6 +68,7 @@
           <h2 id="recap-title">Paused</h2>
           <div class="recap-grid" id="recap-grid"></div>
           <div class="chart" id="chart"></div>
+          <div id="pause-blocks" class="pause-blocks" hidden></div>
           <div class="best" id="best"></div>
           <div class="zone-bar" id="zone-bar"></div>
           <div class="recap-actions" id="pause-actions">

@@ -9,7 +9,7 @@ import { createGauge } from './gauge';
 import { openMini, closeMini, updateMini } from './mini';
 import { saveRide, downloadFit } from './storage';
 import { simEnabled, startSim } from './sim';
-import { DEMO_WORKOUT, totalSeconds, type Workout } from './workout';
+import { DEMO_WORKOUT, renderBlockList, totalSeconds, type Workout } from './workout';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -140,8 +140,11 @@ function renderRide(): void {
     if (workout) {
       const left = Math.max(0, totalSeconds(workout) - seconds);
       $('workout-line').textContent = `${workout.name} · ${formatDuration(left)} left`;
+      $('block-list').replaceChildren(renderBlockList(workout, seconds));
     }
     $('workout-line').hidden = !workout;
+    $('block-list').hidden = !workout;
+    $('live-chart-wrap').classList.toggle('with-blocks', !!workout);
   }
   const st = liveStats!;
   const has = seconds > 0;
@@ -190,6 +193,8 @@ function renderRecap(): void {
   ];
   $('recap-grid').replaceChildren(...cells.map(([label, value]) => cell(label, value)));
   $('chart').replaceChildren(renderChart(recorder.data.samples, settings, workout));
+  $('pause-blocks').hidden = !workout;
+  if (workout) $('pause-blocks').replaceChildren(renderBlockList(workout, recorder.movingSeconds));
   const label = (sec: number) => (sec < 60 ? `${sec}s` : `${sec / 60}min`);
   $('best').replaceChildren(
     ...s.best.filter((b) => b.watts !== null).map((b) => cell(`Best ${label(b.seconds)}`, `${n(b.watts)} W`)),

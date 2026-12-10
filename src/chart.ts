@@ -4,7 +4,7 @@
 
 import type { Sample } from './recorder';
 import { powerZone, type Settings } from './settings';
-import { totalSeconds, type Workout } from './workout';
+import { stepWatts, totalSeconds, type Workout } from './workout';
 
 const NS = 'http://www.w3.org/2000/svg';
 const W = 1000;
@@ -30,7 +30,7 @@ export function renderChart(samples: Sample[], settings: Settings, workout: Work
     for (let j = from; j <= i; j++) sum += power[j];
     return sum / (i - from + 1);
   });
-  const planMax = workout ? Math.max(...workout.steps.map((s) => Math.max(s.from, s.to ?? s.from))) * settings.ftp : 0;
+  const planMax = workout ? Math.max(...workout.steps.map((s) => Math.max(...stepWatts(workout, s, settings.ftp)))) : 0;
   const maxPower = Math.max(settings.ftp * 1.3, planMax * 1.1, ...smooth);
   const y = (p: number) => H - (p / maxPower) * (H - 4);
 
@@ -38,8 +38,7 @@ export function renderChart(samples: Sample[], settings: Settings, workout: Work
   if (workout) {
     let t = 0;
     for (const s of workout.steps) {
-      const a = s.from * settings.ftp;
-      const b = (s.to ?? s.from) * settings.ftp;
+      const [a, b] = stepWatts(workout, s, settings.ftp);
       svg.append(svgEl('polygon', {
         points: `${x(t)},${H} ${x(t)},${y(a)} ${x(t + s.seconds)},${y(b)} ${x(t + s.seconds)},${H}`,
         fill: powerZone((a + b) / 2, settings).color,
