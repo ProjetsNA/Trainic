@@ -3,7 +3,8 @@ import * as ble from './ble';
 import { getAverage, getReading } from './live';
 import { Recorder, clearDraft, loadDraft, type RideData } from './recorder';
 import { hrZone, loadSettings, powerZone, saveSettings, POWER_ZONES } from './settings';
-import { computeStats, formatDuration } from './stats';
+import { computeStats, formatDuration, type RideStats } from './stats';
+import { renderChart } from './chart';
 import { createGauge } from './gauge';
 import { openMini, closeMini, updateMini } from './mini';
 import { saveRide, downloadFit } from './storage';
@@ -77,11 +78,13 @@ const hideBanner = () => ($('banner').hidden = true);
 
 $('free-ride').onclick = () => startRide();
 
-$('open-settings').onclick = () => {
+const openSettings = () => {
   $<HTMLInputElement>('ftp').value = String(settings.ftp);
   $<HTMLInputElement>('maxhr').value = String(settings.maxHr);
   $<HTMLDialogElement>('settings').showModal();
 };
+$('open-settings').onclick = openSettings;
+$('pause-settings').onclick = openSettings;
 
 $<HTMLDialogElement>('settings').addEventListener('close', () => {
   const dialog = $<HTMLDialogElement>('settings');
@@ -91,7 +94,8 @@ $<HTMLDialogElement>('settings').addEventListener('close', () => {
     maxHr: Number($<HTMLInputElement>('maxhr').value) || settings.maxHr,
   };
   saveSettings(settings);
-  showHome();
+  if (recorder) renderRecap();
+  else showHome();
 });
 
 // ---------- Ride ----------
@@ -107,36 +111,49 @@ function startRide(): void {
   renderRide();
 }
 
+const n = (v: number | null) => (v === null ? '--' : String(Math.round(v)));
+
+let liveStats: RideStats | null = null;
+let liveStatsAt = -1;
+
 function renderRide(): void {
   if (!recorder) return;
   const power = getAverage('power', 3000);
   const hr = getReading('hr');
   const cadence = getReading('cadence');
   const seconds = recorder.movingSeconds;
-  const avgPower = recorder.data.samples.length
-    ? recorder.data.samples.reduce((a, s) => a + (s.power ?? 0), 0) / recorder.data.samples.length
-    : null;
+  // Session numbers only change once per recorded second.
+  if (liveStatsAt !== seconds) {
+    liveStats = computeStats(recorder.data.samples, settings);
+    liveStatsAt = seconds;
+  }
+  const st = liveStats!;
+  const has = seconds > 0;
 
   gauge.update(power, settings);
   $('time').textContent = formatDuration(seconds);
-  $('hr').textContent = hr === null ? '--' : String(Math.round(hr));
+  $('hr').textContent = n(hr);
   const hz = hr === null ? null : hrZone(hr, settings);
   $('hr-zone').textContent = hz ? `· Z${hz.n}` : '';
   $('hr').style.color = hz?.color ?? '';
-  $('cadence').textContent = cadence === null ? '--' : String(Math.round(cadence));
-  $('avg-power').textContent = avgPower === null ? '--' : String(Math.round(avgPower));
+  $('cadence').textContent = n(cadence);
+  $('power-sub').textContent = has ? `avg ${n(st.avgPower)} · NP ${n(st.np)} · max ${n(st.maxPower)}` : '';
+  $('hr-sub').textContent = has && st.avgHr !== null ? `avg ${n(st.avgHr)} · max ${n(st.maxHr)}` : '';
+  $('cadence-sub').textContent = has && st.avgCadence !== null ? `avg ${n(st.avgCadence)} · max ${n(st.maxCadence)}` : '';
   $('hint').hidden = recorder.state !== 'waiting';
 
   const paused = recorder.state === 'paused' || recorder.state === 'autopaused';
-  $('pause').textContent = paused ? 'Resume' : 'Pause';
+  $('pause').textContent = paused ? 'Continue' : 'Pause';
   if (paused && $('recap').hidden) renderRecap();
   $('recap').hidden = !paused;
 
   updateMini({
     power,
     hr,
+    cadence,
     time: formatDuration(seconds),
     zone: power === null ? null : powerZone(power, settings),
+    hrColor: hz?.color ?? null,
     paused,
   });
 }
@@ -144,8 +161,7 @@ function renderRide(): void {
 function renderRecap(): void {
   if (!recorder) return;
   const s = computeStats(recorder.data.samples, settings);
-  const n = (v: number | null, digits = 0) => (v === null ? '--' : v.toFixed(digits));
-  $('recap-title').textContent = recorder.state === 'autopaused' ? 'Paused · pedal to continue' : 'Paused';
+  $('recap-title').textContent = recorder.state === 'autopaused' ? 'Paused · pedal or press Continue' : 'Paused';
   const cells: [string, string][] = [
     ['Time', formatDuration(s.seconds)],
     ['Avg power', `${n(s.avgPower)} W`],
@@ -156,13 +172,12 @@ function renderRecap(): void {
     ['Avg cadence', `${n(s.avgCadence)} rpm`],
     ['Work', `${n(s.kj)} kJ`],
   ];
-  $('recap-grid').replaceChildren(...cells.map(([label, value]) => {
-    const d = document.createElement('div');
-    d.innerHTML = `<span class="label"></span><span class="value"></span>`;
-    d.querySelector('.label')!.textContent = label;
-    d.querySelector('.value')!.textContent = value;
-    return d;
-  }));
+  $('recap-grid').replaceChildren(...cells.map(([label, value]) => cell(label, value)));
+  $('chart').replaceChildren(renderChart(recorder.data.samples, settings));
+  const label = (sec: number) => (sec < 60 ? `${sec}s` : `${sec / 60}min`);
+  $('best').replaceChildren(
+    ...s.best.filter((b) => b.watts !== null).map((b) => cell(`Best ${label(b.seconds)}`, `${n(b.watts)} W`)),
+  );
   const total = s.zoneSeconds.reduce((a, b) => a + b, 0) || 1;
   $('zone-bar').replaceChildren(...s.zoneSeconds.map((sec, i) => {
     const seg = document.createElement('span');
@@ -171,6 +186,24 @@ function renderRecap(): void {
     seg.title = `Z${i + 1}: ${formatDuration(sec)}`;
     return seg;
   }));
+  showShortPrompt(false);
+}
+
+function cell(label: string, value: string): HTMLElement {
+  const d = document.createElement('div');
+  const l = document.createElement('span');
+  const v = document.createElement('span');
+  l.className = 'label';
+  v.className = 'value';
+  l.textContent = label;
+  v.textContent = value;
+  d.append(l, v);
+  return d;
+}
+
+function showShortPrompt(show: boolean): void {
+  $('pause-actions').hidden = show;
+  $('short-actions').hidden = !show;
 }
 
 function togglePause(): void {
@@ -181,20 +214,29 @@ function togglePause(): void {
 
 $('pause').onclick = togglePause;
 $('resume').onclick = () => recorder?.resume();
-$('finish').onclick = () => {
+const SHORT_RIDE_S = 300;
+
+function quit(save: boolean): void {
   if (!recorder) return;
   const data = recorder.end();
   endRide();
-  finishRide(data);
+  if (save) finishRide(data);
+}
+
+$('finish').onclick = () => {
+  if (!recorder) return;
+  if (recorder.movingSeconds < SHORT_RIDE_S) {
+    $('short-note').textContent = `Short ride (${formatDuration(recorder.movingSeconds)}). Discard it?`;
+    showShortPrompt(true);
+  } else quit(true);
 };
-$('discard').onclick = () => {
-  if (!recorder || !confirm('Discard this ride? It will not be saved.')) return;
-  recorder.end();
-  endRide();
-};
+$('discard').onclick = () => quit(false);
+$('save-anyway').onclick = () => quit(true);
+$('short-back').onclick = () => showShortPrompt(false);
 
 document.addEventListener('keydown', (e) => {
-  if (e.code === 'Space' && recorder && !(e.target instanceof HTMLInputElement)) {
+  if (!recorder || $<HTMLDialogElement>('settings').open) return;
+  if (e.code === 'Escape' || (e.code === 'Space' && !(e.target instanceof HTMLInputElement))) {
     e.preventDefault();
     togglePause();
   }
@@ -202,7 +244,12 @@ document.addEventListener('keydown', (e) => {
 
 $('fullscreen').onclick = () => {
   if (document.fullscreenElement) document.exitFullscreen();
-  else document.documentElement.requestFullscreen().catch(() => undefined);
+  else
+    document.documentElement
+      .requestFullscreen()
+      // Keep Esc for pause while in full screen (holding Esc still exits).
+      .then(() => (navigator as unknown as { keyboard?: { lock(keys: string[]): Promise<void> } }).keyboard?.lock(['Escape']))
+      .catch(() => undefined);
 };
 
 $('mini').onclick = () => openMini().catch((err) => alert(`The mini window needs Chrome 116 or later. (${err.message})`));
@@ -218,7 +265,7 @@ function endRide(): void {
 }
 
 async function finishRide(data: RideData): Promise<void> {
-  if (data.samples.length < 10) {
+  if (data.samples.length < 5) {
     clearDraft();
     showBanner('That ride was too short to save.');
     return;

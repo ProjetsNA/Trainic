@@ -1,6 +1,6 @@
-// Records one sample per second while you pedal. The clock starts on the first
-// pedal stroke, stops on its own after a few seconds without pedaling, and
-// restarts when you pedal again. A manual pause holds until you press Resume.
+// Records one sample per second. The clock starts on the first pedal stroke and
+// pauses on its own after 10 s without pedaling (pedaling again resumes). A
+// manual pause holds until you press Continue. Coasting time counts as 0 W.
 
 import { getReading } from './live';
 
@@ -25,13 +25,14 @@ export interface RideData {
   events: TimerEvent[];
 }
 
-const AUTOPAUSE_AFTER_S = 3;
+const AUTOPAUSE_AFTER_S = 10;
 const DRAFT_KEY = 'trainic.draft';
 
 export class Recorder {
   state: RideState = 'waiting';
   data: RideData = { samples: [], events: [] };
   private idleSeconds = 0;
+  private sawPower = false;
   private timer: number | undefined;
   private onChange: () => void;
 
@@ -56,8 +57,12 @@ export class Recorder {
     this.onChange();
   }
 
+  /** Back to riding now. Until you pedal again, the time counts at 0 W. */
   resume(): void {
-    if (this.state === 'paused' || this.state === 'autopaused') this.state = 'autopaused';
+    if (this.state === 'paused' || this.state === 'autopaused') {
+      this.state = 'running';
+      this.data.events.push({ ts: Date.now(), type: 'start' });
+    }
     this.idleSeconds = 0;
     this.onChange();
   }
@@ -68,7 +73,10 @@ export class Recorder {
   }
 
   private tick(): void {
-    const power = getReading('power');
+    const reading = getReading('power');
+    if (reading !== null) this.sawPower = true;
+    // Once a power source has been seen, silence means you are not pedaling: 0 W.
+    const power = reading ?? (this.sawPower ? 0 : null);
     const cadence = getReading('cadence');
     const pedaling = (cadence ?? 0) > 0 || (power ?? 0) > 0;
 

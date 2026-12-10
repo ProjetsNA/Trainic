@@ -30,32 +30,51 @@
         <div class="actions">
           <button id="mini" class="ghost" title="Small floating window, for watching something else">Mini</button>
           <button id="fullscreen" class="ghost" title="Full screen">Full screen</button>
-          <button id="pause" class="ghost" title="Pause (space bar)">Pause</button>
+          <button id="pause" class="ghost" title="Pause (Esc)">Pause</button>
         </div>
       </header>
       <p id="hint" class="hint">Start pedaling to begin</p>
       <div class="dash">
         <div class="side">
-          <div class="metric" id="hr-box"><span class="value" id="hr">--</span><span class="label">bpm <span id="hr-zone"></span></span></div>
+          <div class="metric" id="hr-box">
+            <span class="value" id="hr">--</span><span class="label">bpm <span id="hr-zone"></span></span>
+            <span class="sub" id="hr-sub"></span>
+          </div>
         </div>
-        <div class="center" id="gauge-slot"></div>
+        <div class="center">
+          <div id="gauge-slot"></div>
+          <span class="sub" id="power-sub"></span>
+        </div>
         <div class="side">
-          <div class="metric"><span class="value" id="cadence">--</span><span class="label">rpm</span></div>
+          <div class="metric">
+            <span class="value" id="cadence">--</span><span class="label">rpm</span>
+            <span class="sub" id="cadence-sub"></span>
+          </div>
         </div>
       </div>
-      <div class="footer-stats"><span>Avg <b id="avg-power">--</b> W</span></div>
 
-      <!-- Shown whenever the ride is paused. -->
+      <!-- Pause mode: after 10 s without pedaling, or Esc. -->
       <div id="recap" class="recap" hidden>
         <div class="recap-card">
           <h2 id="recap-title">Paused</h2>
           <div class="recap-grid" id="recap-grid"></div>
+          <div class="chart" id="chart"></div>
+          <div class="best" id="best"></div>
           <div class="zone-bar" id="zone-bar"></div>
-          <div class="recap-actions">
-            <button id="resume" class="choice primary">Resume</button>
-            <button id="finish" class="choice">Finish and save</button>
+          <div class="recap-actions" id="pause-actions">
+            <button id="resume" class="choice primary">Continue</button>
+            <button id="finish" class="choice">Quit and save</button>
           </div>
-          <button id="discard" class="link">Discard this ride</button>
+          <div class="recap-actions" id="short-actions" hidden>
+            <span class="short-note" id="short-note"></span>
+            <button id="discard" class="choice">Discard</button>
+            <button id="save-anyway" class="choice">Save anyway</button>
+            <button id="short-back" class="ghost">Back</button>
+          </div>
+          <div class="pause-options">
+            <div class="devices" data-devices></div>
+            <button id="pause-settings" class="ghost">FTP and HR settings</button>
+          </div>
         </div>
       </div>
     </section>

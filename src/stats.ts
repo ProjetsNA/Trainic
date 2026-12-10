@@ -12,6 +12,8 @@ export interface RideStats {
   avgHr: number | null;
   maxHr: number | null;
   avgCadence: number | null;
+  maxCadence: number | null;
+  best: { seconds: number; watts: number | null }[];
   distanceKm: number;
   zoneSeconds: number[]; // per power zone, index 0 = Z1
 }
@@ -39,6 +41,21 @@ function normalizedPower(power: number[]): number | null {
   return sum > 0 ? (total / count) ** 0.25 : null;
 }
 
+export const BEST_DURATIONS = [5, 60, 300, 1200, 3600];
+
+/** Highest average power held for `seconds`, or null when the ride is shorter. */
+export function bestAverage(power: number[], seconds: number): number | null {
+  if (power.length < seconds) return null;
+  let sum = 0;
+  let best = 0;
+  for (let i = 0; i < power.length; i++) {
+    sum += power[i];
+    if (i >= seconds) sum -= power[i - seconds];
+    if (i >= seconds - 1) best = Math.max(best, sum / seconds);
+  }
+  return best;
+}
+
 export function computeStats(samples: Sample[], settings: Settings): RideStats {
   const power = samples.map((s) => s.power ?? 0);
   const hasPower = samples.some((s) => s.power !== null);
@@ -61,6 +78,8 @@ export function computeStats(samples: Sample[], settings: Settings): RideStats {
     avgHr: avg(hr),
     maxHr: hr.length ? Math.max(...hr) : null,
     avgCadence: avg(cadence),
+    maxCadence: cadence.length ? Math.max(...cadence) : null,
+    best: BEST_DURATIONS.map((d) => ({ seconds: d, watts: hasPower ? bestAverage(power, d) : null })),
     distanceKm: (samples[samples.length - 1]?.dist ?? 0) / 1000,
     zoneSeconds,
   };
