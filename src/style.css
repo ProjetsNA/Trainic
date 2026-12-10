@@ -101,7 +101,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 /* ---------- Recap (paused) ---------- */
 
 .recap {
-  position: fixed; inset: 0; background: rgba(5, 6, 8, 0.82); backdrop-filter: blur(6px);
+  position: fixed; inset: 0; z-index: 10; background: rgba(5, 6, 8, 0.82); backdrop-filter: blur(6px);
   display: flex; align-items: center; justify-content: center; padding: 20px;
 }
 .recap-card {
@@ -135,6 +135,9 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
   gap: min(5vh, 4vw); pointer-events: none;
 }
 .pause-sign span { width: min(7vh, 5vw); height: min(42vh, 30vw); background: var(--text); border-radius: 12px; opacity: 0.85; }
+/* Paused with the menu open: the sign sits over the menu, lighter so the numbers stay readable. */
+.pause-sign.over-menu { position: fixed; z-index: 20; }
+.pause-sign.over-menu span { opacity: 0.3; }
 
 /* ---------- Live chart ---------- */
 

@@ -166,14 +166,16 @@ function renderRide(): void {
   const paused = recorder.state === 'paused' || recorder.state === 'autopaused';
   $('pause-sign').hidden = !paused;
   $('dash').classList.toggle('paused', paused);
-  // An auto pause opens the menu once; closing it leaves the pause sign on the gauge.
-  // Pedaling again closes it, if the auto pause opened it.
-  if (recorder.state === 'autopaused' && lastState !== 'autopaused') menuOpen = menuFromAuto = true;
+  // Pause (Space) and the menu are independent. Only an auto pause (10 s without
+  // pedaling while riding) opens the menu, and pedaling again closes it.
+  // Lifting a forced pause also passes through 'autopaused', so it must not count.
+  if (recorder.state === 'autopaused' && lastState === 'running') menuOpen = menuFromAuto = true;
   if (recorder.state === 'running' && lastState === 'autopaused' && menuFromAuto) menuOpen = menuFromAuto = false;
   lastState = recorder.state;
   const showMenu = menuOpen;
   if (showMenu && ($('recap').hidden || liveStatsAt !== recapAt)) renderRecap();
   $('recap').hidden = !showMenu;
+  $('pause-sign').classList.toggle('over-menu', showMenu);
 
   updateMini({
     power,
