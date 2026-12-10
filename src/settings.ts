@@ -1,12 +1,14 @@
-// The only two settings: FTP and max heart rate. Zones come from them.
+// FTP and max heart rate, plus optional heart rate zones copied from Nolio.
 
 export interface Settings {
   ftp: number;
   maxHr: number;
+  /** Where zones 2 to 5 start, in bpm (as in Nolio). Empty: zones come from max HR. */
+  hrZoneStarts: number[];
 }
 
 const KEY = 'trainic.settings';
-const DEFAULTS: Settings = { ftp: 250, maxHr: 185 };
+const DEFAULTS: Settings = { ftp: 250, maxHr: 185, hrZoneStarts: [] };
 
 export function loadSettings(): Settings {
   try {
@@ -56,4 +58,24 @@ function zoneFor(zones: Zone[], fraction: number): Zone {
 }
 
 export const powerZone = (watts: number, s: Settings): Zone => zoneFor(POWER_ZONES, watts / s.ftp);
-export const hrZone = (bpm: number, s: Settings): Zone => zoneFor(HR_ZONES, bpm / s.maxHr);
+/** Heart rate zones in bpm: the ones from settings when set, otherwise from max HR. */
+export function hrZoneStarts(s: Settings): number[] {
+  if (s.hrZoneStarts.length === 4) return s.hrZoneStarts;
+  return HR_ZONES.slice(1).map((z) => Math.round(z.min * s.maxHr));
+}
+
+export function hrZone(bpm: number, s: Settings): Zone {
+  const starts = hrZoneStarts(s);
+  let z = HR_ZONES[0];
+  starts.forEach((start, i) => {
+    if (bpm >= start) z = HR_ZONES[i + 1];
+  });
+  return z;
+}
+
+/** Reads "145, 156, 162, 170": four rising numbers, or [] for anything else. */
+export function parseZoneStarts(text: string): number[] {
+  const nums = text.split(/[^0-9]+/).filter(Boolean).map(Number);
+  const rising = nums.every((n, i) => i === 0 || n > nums[i - 1]);
+  return nums.length === 4 && rising ? nums : [];
+}

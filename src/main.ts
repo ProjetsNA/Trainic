@@ -2,7 +2,7 @@ import './style.css';
 import * as ble from './ble';
 import { getAverage, getReading } from './live';
 import { Recorder, clearDraft, loadDraft, type RideData } from './recorder';
-import { hrZone, loadSettings, powerZone, saveSettings, POWER_ZONES } from './settings';
+import { hrZone, loadSettings, parseZoneStarts, powerZone, saveSettings, POWER_ZONES } from './settings';
 import { computeStats, formatDuration, type RideStats } from './stats';
 import { renderChart, renderPowerCurve, powerCurve } from './chart';
 import { createGauge } from './gauge';
@@ -90,6 +90,7 @@ $('workout').onclick = () => demoWorkout && startRide(DEMO_WORKOUT);
 const openSettings = () => {
   $<HTMLInputElement>('ftp').value = String(settings.ftp);
   $<HTMLInputElement>('maxhr').value = String(settings.maxHr);
+  $<HTMLInputElement>('hrzones').value = settings.hrZoneStarts.join(', ');
   $<HTMLDialogElement>('settings').showModal();
 };
 $('open-settings').onclick = openSettings;
@@ -101,6 +102,7 @@ $<HTMLDialogElement>('settings').addEventListener('close', () => {
   settings = {
     ftp: Number($<HTMLInputElement>('ftp').value) || settings.ftp,
     maxHr: Number($<HTMLInputElement>('maxhr').value) || settings.maxHr,
+    hrZoneStarts: parseZoneStarts($<HTMLInputElement>('hrzones').value),
   };
   saveSettings(settings);
   if (recorder) renderRecap();

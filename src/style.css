@@ -206,3 +206,4 @@ body.mini {
 .mini-power-tile.lit { color: #0b0d10; }
 .mini-power-tile.lit .l { color: #0b0d10; opacity: 0.75; }
 .mini-time { text-align: center; font-size: 6vw; color: var(--muted); padding-bottom: 4px; }
+.settings-form small.muted { color: var(--muted); font-size: 0.8rem; }
