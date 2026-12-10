@@ -25,15 +25,25 @@ export interface RideData {
   events: TimerEvent[];
 }
 
-const AUTOPAUSE_AFTER_S = 10;
+const AUTOPAUSE_AFTER_MS = 10_000;
+const TICK_MS = 200;
 const DRAFT_KEY = 'trainic.draft';
 
+/**
+ * The ride's single clock. Riding time is measured from the system clock
+ * (performance.now), never by counting timer callbacks, which run late and
+ * drift. One sample is recorded per whole second of riding time, so
+ * samples.length is the riding time in seconds; everything else (the time
+ * display, the workout position, blocks, time left) is derived from it.
+ */
 export class Recorder {
   state: RideState = 'waiting';
   data: RideData = { samples: [], events: [] };
-  private idleSeconds = 0;
+  private activeMs = 0; // riding time banked before the current segment
+  private segmentStart = 0; // performance.now() when the current segment began
+  private idleSince: number | null = null;
   private sawPower = false;
-  private timer: number | undefined;
+  private ticker: Worker | null = null;
   private onChange: () => void;
 
   constructor(onChange: () => void) {
@@ -41,18 +51,23 @@ export class Recorder {
   }
 
   begin(): void {
-    this.timer = window.setInterval(() => this.tick(), 1000);
+    // The tick runs in a worker: Chrome slows page timers down to once a
+    // minute when the window is hidden behind a movie, but not worker timers.
+    const src = `setInterval(() => postMessage(0), ${TICK_MS});`;
+    this.ticker = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    this.ticker.onmessage = () => this.tick();
   }
 
   end(): RideData {
-    clearInterval(this.timer);
-    if (this.state === 'running') this.data.events.push({ ts: Date.now(), type: 'stop' });
+    this.ticker?.terminate();
+    this.stopClock();
     clearDraft();
     return this.data;
   }
 
+  /** Forced pause: holds even while pedaling, until resume(). */
   pause(): void {
-    if (this.state === 'running') this.data.events.push({ ts: Date.now(), type: 'stop' });
+    this.stopClock();
     if (this.state !== 'waiting') this.state = 'paused';
     this.onChange();
   }
@@ -60,50 +75,80 @@ export class Recorder {
   /** Ends a forced pause. The clock starts again on the next pedal stroke. */
   resume(): void {
     if (this.state === 'paused') this.state = 'autopaused';
-    this.idleSeconds = 0;
+    this.idleSince = null;
     this.onChange();
   }
 
-  /** Seconds of riding, pauses excluded. */
+  /** Riding time in whole seconds, pauses excluded. */
   get movingSeconds(): number {
     return this.data.samples.length;
+  }
+
+  /** Riding time in ms, from the clock itself. */
+  private get elapsedMs(): number {
+    return this.activeMs + (this.state === 'running' ? performance.now() - this.segmentStart : 0);
+  }
+
+  private startClock(): void {
+    this.state = 'running';
+    this.segmentStart = performance.now();
+    this.idleSince = null;
+    this.data.events.push({ ts: Date.now(), type: 'start' });
+  }
+
+  private stopClock(): void {
+    if (this.state !== 'running') return;
+    this.fillSamples();
+    this.activeMs += performance.now() - this.segmentStart;
+    this.data.events.push({ ts: Date.now(), type: 'stop' });
   }
 
   private tick(): void {
     const reading = getReading('power');
     if (reading !== null) this.sawPower = true;
-    // Once a power source has been seen, silence means you are not pedaling: 0 W.
-    const power = reading ?? (this.sawPower ? 0 : null);
-    const cadence = getReading('cadence');
-    const pedaling = (cadence ?? 0) > 0 || (power ?? 0) > 0;
+    const pedaling = (getReading('cadence') ?? 0) > 0 || (reading ?? 0) > 0;
 
     if (this.state === 'paused') return;
 
     if (this.state === 'waiting' || this.state === 'autopaused') {
       if (!pedaling) return;
-      this.state = 'running';
-      this.idleSeconds = 0;
-      this.data.events.push({ ts: Date.now(), type: 'start' });
+      this.startClock();
     } else if (!pedaling) {
-      this.idleSeconds++;
-      if (this.idleSeconds >= AUTOPAUSE_AFTER_S) {
+      const now = performance.now();
+      this.idleSince ??= now;
+      if (now - this.idleSince >= AUTOPAUSE_AFTER_MS) {
+        this.stopClock();
         this.state = 'autopaused';
-        this.data.events.push({ ts: Date.now(), type: 'stop' });
         this.onChange();
         return;
       }
     } else {
-      this.idleSeconds = 0;
+      this.idleSince = null;
     }
 
-    let speed = getReading('speed');
-    if (speed === null && power !== null) speed = estimateSpeed(power);
-    const prev = this.data.samples[this.data.samples.length - 1];
-    const dist = (prev?.dist ?? 0) + ((speed ?? 0) / 3.6);
-    this.data.samples.push({ ts: Date.now(), power, cadence, speed, hr: getReading('hr'), dist });
+    if (this.fillSamples()) this.onChange();
+  }
 
-    if (this.data.samples.length % 10 === 0) saveDraft(this.data);
-    this.onChange();
+  /** Records one sample for each whole second of riding time not yet recorded. */
+  private fillSamples(): boolean {
+    const elapsed = this.elapsedMs;
+    const due = Math.floor(elapsed / 1000);
+    let added = false;
+    while (this.data.samples.length < due) {
+      // After a late tick, date each sample at its own second.
+      const ts = Date.now() - Math.max(0, elapsed - (this.data.samples.length + 1) * 1000);
+      const reading = getReading('power');
+      // Once a power source has been seen, silence means you are not pedaling: 0 W.
+      const power = reading ?? (this.sawPower ? 0 : null);
+      let speed = getReading('speed');
+      if (speed === null && power !== null) speed = estimateSpeed(power);
+      const prev = this.data.samples[this.data.samples.length - 1];
+      const dist = (prev?.dist ?? 0) + (speed ?? 0) / 3.6;
+      this.data.samples.push({ ts: Math.round(ts), power, cadence: getReading('cadence'), speed, hr: getReading('hr'), dist });
+      if (this.data.samples.length % 10 === 0) saveDraft(this.data);
+      added = true;
+    }
+    return added;
   }
 }
 

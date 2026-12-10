@@ -166,6 +166,7 @@ function renderRide(): void {
 
   const paused = recorder.state === 'paused' || recorder.state === 'autopaused';
   $('pause-sign').hidden = !paused;
+  $('dash').classList.toggle('paused', paused);
   // An auto pause opens the menu once; closing it leaves the pause sign on the gauge.
   // Pedaling again closes it, if the auto pause opened it.
   if (recorder.state === 'autopaused' && lastState !== 'autopaused') menuOpen = menuFromAuto = true;
