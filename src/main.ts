@@ -127,8 +127,6 @@ let liveStats: RideStats | null = null;
 let liveStatsAt = -1;
 let recapAt = -1;
 let menuOpen = false;
-let menuFromAuto = false;
-let lastState: string = 'waiting';
 
 function renderRide(): void {
   if (!recorder) return;
@@ -166,12 +164,7 @@ function renderRide(): void {
   const paused = recorder.state === 'paused' || recorder.state === 'autopaused';
   $('pause-sign').hidden = !paused;
   $('dash').classList.toggle('paused', paused);
-  // Pause (Space) and the menu are independent. Only an auto pause (10 s without
-  // pedaling while riding) opens the menu, and pedaling again closes it.
-  // Lifting a forced pause also passes through 'autopaused', so it must not count.
-  if (recorder.state === 'autopaused' && lastState === 'running') menuOpen = menuFromAuto = true;
-  if (recorder.state === 'running' && lastState === 'autopaused' && menuFromAuto) menuOpen = menuFromAuto = false;
-  lastState = recorder.state;
+  // Pause (Space or 10 s auto pause) and the menu are independent: a pause only shows the sign.
   const showMenu = menuOpen;
   if (showMenu && ($('recap').hidden || liveStatsAt !== recapAt)) renderRecap();
   $('recap').hidden = !showMenu;
@@ -249,7 +242,6 @@ function togglePause(): void {
 
 function setMenu(open: boolean): void {
   menuOpen = open;
-  menuFromAuto = false;
   if (!open) showShortPrompt(false);
   renderRide();
 }
@@ -303,7 +295,6 @@ $('mini').onclick = () => openMini().catch((err) => alert(`The mini window needs
 function endRide(): void {
   recorder = null;
   menuOpen = false;
-  lastState = 'waiting';
   workout = null;
   liveStatsAt = -1;
   closeMini();
