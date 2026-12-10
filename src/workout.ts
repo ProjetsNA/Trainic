@@ -5,6 +5,7 @@ export interface Step {
   seconds: number;
   from: number; // target at the start of the step, in the workout's unit
   to?: number; // target at the end, for ramps; same as `from` when missing
+  free?: boolean; // no target (free ride); from/to are 0
 }
 
 export interface Workout {
@@ -60,7 +61,8 @@ export interface Block {
   repSeconds: number;
 }
 
-const sameStep = (a: Step, b: Step) => a.seconds === b.seconds && a.from === b.from && (a.to ?? a.from) === (b.to ?? b.from);
+const sameStep = (a: Step, b: Step) =>
+  a.seconds === b.seconds && a.from === b.from && (a.to ?? a.from) === (b.to ?? b.from) && !a.free === !b.free;
 
 /** Longest repeated run of steps starting at `i`. */
 function bestRun(steps: Step[], i: number): { len: number; reps: number } {
@@ -114,6 +116,7 @@ function formatTarget(w: Workout, v: number): string {
 
 function describeStep(w: Workout, s: Step): string {
   const d = formatStepDuration(s.seconds);
+  if (s.free) return `${d} free ride`;
   const to = s.to ?? s.from;
   return to === s.from ? `${d} at ${formatTarget(w, s.from)}` : `${d} from ${formatTarget(w, s.from)} to ${formatTarget(w, to)}`;
 }

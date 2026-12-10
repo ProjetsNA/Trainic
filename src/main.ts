@@ -9,6 +9,7 @@ import { createGauge } from './gauge';
 import { openMini, closeMini, updateMini } from './mini';
 import { saveRide, downloadFit, loadBestCurve, mergeCurves, saveBestCurve } from './storage';
 import { simEnabled, startSim } from './sim';
+import { readWorkoutFile } from './import';
 import { DEMO_WORKOUT, renderBlockList, totalSeconds, type Workout } from './workout';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -79,13 +80,33 @@ function showBanner(text: string, actions: [string, () => void][] = []): void {
 const hideBanner = () => ($('banner').hidden = true);
 
 $('free-ride').onclick = () => startRide(null);
-// Until Nolio sync exists, ?sim&workout previews the workout view with a sample session.
+// Workout: pick (or drop) the file exported from Nolio; the ride starts right away.
+// ?sim&workout skips the file and uses a sample session.
 const demoWorkout = simEnabled() && new URLSearchParams(location.search).has('workout');
-if (demoWorkout) {
-  $<HTMLButtonElement>('workout').disabled = false;
-  $('workout').innerHTML = `Today's workout<small>${DEMO_WORKOUT.name} (sample)</small>`;
+if (demoWorkout) $('workout').innerHTML = `Workout<small>${DEMO_WORKOUT.name} (sample)</small>`;
+
+async function startFromFile(file: File | undefined): Promise<void> {
+  if (!file || recorder) return;
+  try {
+    startRide(await readWorkoutFile(file));
+  } catch (err) {
+    showBanner((err as Error).message);
+  }
 }
-$('workout').onclick = () => demoWorkout && startRide(DEMO_WORKOUT);
+const workoutInput = $<HTMLInputElement>('workout-file');
+workoutInput.onchange = () => {
+  startFromFile(workoutInput.files?.[0]);
+  workoutInput.value = '';
+};
+$('workout').onclick = () => (demoWorkout ? startRide(DEMO_WORKOUT) : workoutInput.click());
+document.addEventListener('dragover', (e) => {
+  if (!recorder) e.preventDefault();
+});
+document.addEventListener('drop', (e) => {
+  if (recorder) return;
+  e.preventDefault();
+  startFromFile(e.dataTransfer?.files[0]);
+});
 
 const openSettings = () => {
   $<HTMLInputElement>('ftp').value = String(settings.ftp);

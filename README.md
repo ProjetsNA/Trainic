@@ -15,6 +15,8 @@ Web Bluetooth needs a secure context: `localhost` works for development, and dep
 
 Add `?sim` to the URL (for example `http://localhost:5173/?sim`) to ride with simulated power, cadence and heart rate. Add `&workout` too (`?sim&workout`) to preview the workout view with a sample session.
 
+To ride a workout, export it from Nolio (open the workout, "..." > Exporter > .zwo) and pick or drop the file on the Workout button. Trainic reads .zwo, .mrc and .erg files.
+
 ## How it works
 
 - `src/ble.ts`: trainer (FTMS, or Cycling Power as a fallback) and heart rate strap over Web Bluetooth, with auto-reconnect.
