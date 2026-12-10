@@ -13,7 +13,7 @@ Web Bluetooth needs a secure context: `localhost` works for development, and dep
 
 ## Try it without a trainer
 
-Add `?sim` to the URL (for example `http://localhost:5173/?sim`) to ride with simulated power, cadence and heart rate.
+Add `?sim` to the URL (for example `http://localhost:5173/?sim`) to ride with simulated power, cadence and heart rate. Add `&workout` too (`?sim&workout`) to preview the workout view with a sample session.
 
 ## How it works
 

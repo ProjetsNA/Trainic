@@ -9,11 +9,13 @@ import { createGauge } from './gauge';
 import { openMini, closeMini, updateMini } from './mini';
 import { saveRide, downloadFit } from './storage';
 import { simEnabled, startSim } from './sim';
+import { DEMO_WORKOUT, totalSeconds, type Workout } from './workout';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
 let settings = loadSettings();
 let recorder: Recorder | null = null;
+let workout: Workout | null = null;
 let wakeLock: WakeLockSentinel | null = null;
 const gauge = createGauge();
 $('gauge-slot').append(gauge.root);
@@ -76,7 +78,14 @@ function showBanner(text: string, actions: [string, () => void][] = []): void {
 
 const hideBanner = () => ($('banner').hidden = true);
 
-$('free-ride').onclick = () => startRide();
+$('free-ride').onclick = () => startRide(null);
+// Until Nolio sync exists, ?sim&workout previews the workout view with a sample session.
+const demoWorkout = simEnabled() && new URLSearchParams(location.search).has('workout');
+if (demoWorkout) {
+  $<HTMLButtonElement>('workout').disabled = false;
+  $('workout').innerHTML = `Today's workout<small>${DEMO_WORKOUT.name} (sample)</small>`;
+}
+$('workout').onclick = () => demoWorkout && startRide(DEMO_WORKOUT);
 
 const openSettings = () => {
   $<HTMLInputElement>('ftp').value = String(settings.ftp);
@@ -100,7 +109,8 @@ $<HTMLDialogElement>('settings').addEventListener('close', () => {
 
 // ---------- Ride ----------
 
-function startRide(): void {
+function startRide(plan: Workout | null): void {
+  workout = plan;
   hideBanner();
   $('home').hidden = true;
   $('ride').hidden = false;
@@ -126,6 +136,12 @@ function renderRide(): void {
   if (liveStatsAt !== seconds) {
     liveStats = computeStats(recorder.data.samples, settings);
     liveStatsAt = seconds;
+    $('live-chart').replaceChildren(renderChart(recorder.data.samples, settings, workout));
+    if (workout) {
+      const left = Math.max(0, totalSeconds(workout) - seconds);
+      $('workout-line').textContent = `${workout.name} · ${formatDuration(left)} left`;
+    }
+    $('workout-line').hidden = !workout;
   }
   const st = liveStats!;
   const has = seconds > 0;
@@ -173,7 +189,7 @@ function renderRecap(): void {
     ['Work', `${n(s.kj)} kJ`],
   ];
   $('recap-grid').replaceChildren(...cells.map(([label, value]) => cell(label, value)));
-  $('chart').replaceChildren(renderChart(recorder.data.samples, settings));
+  $('chart').replaceChildren(renderChart(recorder.data.samples, settings, workout));
   const label = (sec: number) => (sec < 60 ? `${sec}s` : `${sec / 60}min`);
   $('best').replaceChildren(
     ...s.best.filter((b) => b.watts !== null).map((b) => cell(`Best ${label(b.seconds)}`, `${n(b.watts)} W`)),
@@ -256,6 +272,8 @@ $('mini').onclick = () => openMini().catch((err) => alert(`The mini window needs
 
 function endRide(): void {
   recorder = null;
+  workout = null;
+  liveStatsAt = -1;
   closeMini();
   wakeLock?.release().catch(() => undefined);
   wakeLock = null;
