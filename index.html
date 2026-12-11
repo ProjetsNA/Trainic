@@ -52,11 +52,17 @@
         </div>
         <div class="time-col">
           <div class="time" id="time">0:00</div>
-          <div class="block-bar" id="block-bar" hidden><span></span></div>
           <p id="hint" class="hint">Start pedaling to begin</p>
           <p id="time-sub" class="hint"></p>
         </div>
-        <div class="devices" data-devices></div>
+        <div class="head-right">
+          <div class="ride-menu">
+            <button id="mini" class="ghost" title="Small floating window, for watching something else (M)">Mini</button>
+            <button id="fullscreen" class="ghost" title="Full screen (F)">Full screen</button>
+            <button id="menu" class="ghost" title="Menu (Esc). Space bar pauses.">Menu</button>
+          </div>
+          <div class="devices" data-devices></div>
+        </div>
       </header>
       <div class="dash" id="dash">
         <div class="pause-sign" id="pause-sign" hidden><span></span><span></span></div>
@@ -68,6 +74,11 @@
           </div>
         </div>
         <div class="center">
+          <div class="block-prog" id="block-prog" hidden>
+            <div class="bp-info"><span id="bp-rep"></span><span id="bp-target"></span><span class="bp-left" id="bp-left"></span></div>
+            <div class="bp-segs" id="bp-segs"></div>
+            <div class="bp-note" id="bp-note" hidden></div>
+          </div>
           <div id="gauge-slot"></div>
           <span class="sub" id="power-sub"></span>
         </div>
@@ -79,33 +90,47 @@
         </div>
       </div>
 
-      <div class="ride-menu">
-        <button id="mini" class="ghost" title="Small floating window, for watching something else">Mini</button>
-        <button id="fullscreen" class="ghost" title="Full screen">Full screen</button>
-        <button id="menu" class="ghost" title="Menu (Esc). Space bar pauses.">Menu</button>
-      </div>
-
       <!-- Full width: the ride so far; with a workout, the whole plan and what's left. -->
-      <div class="live-chart" id="live-chart"></div>
+      <div class="live-chart" id="live-chart"><div id="live-plot"></div></div>
 
       <!-- Menu: Esc or the Menu button, any time; also shown on an auto pause. Recording carries on unless paused. -->
       <div id="recap" class="recap" hidden>
         <div class="recap-card">
           <h2 id="recap-title">Paused</h2>
-          <div class="recap-grid" id="recap-grid"></div>
-          <h3 class="cp-title">Critical power</h3>
-          <div class="chart" id="chart"></div>
-          <div id="pause-blocks" class="pause-blocks" hidden></div>
-          <div class="zone-bar" id="zone-bar"></div>
+          <div class="recap-cols">
+            <div class="recap-col">
+              <div class="recap-grid" id="recap-grid"></div>
+              <div class="zone-bar" id="zone-bar"></div>
+              <div id="pause-blocks" class="pause-blocks" hidden></div>
+            </div>
+            <div class="recap-col">
+              <h3 class="cp-title">Critical power</h3>
+              <div class="chart" id="chart"></div>
+            </div>
+          </div>
           <div class="recap-actions" id="pause-actions">
             <button id="resume" class="choice primary">Back to ride</button>
             <button id="finish" class="choice">Quit and save</button>
           </div>
-          <div class="recap-actions" id="short-actions" hidden>
-            <span class="short-note" id="short-note"></span>
-            <button id="discard" class="choice">Discard</button>
-            <button id="save-anyway" class="choice">Save anyway</button>
-            <button id="short-back" class="ghost">Back</button>
+          <!-- Debrief at Quit, like Nolio's: all optional. -->
+          <div class="debrief" id="debrief" hidden>
+            <p class="short-note" id="short-note" hidden></p>
+            <div class="db-label">How did it feel?</div>
+            <div class="feel-row" id="feel-row">
+              <button type="button" data-feel="100"><span>😄</span>Great</button>
+              <button type="button" data-feel="75"><span>🙂</span>Good</button>
+              <button type="button" data-feel="50"><span>😐</span>OK</button>
+              <button type="button" data-feel="25"><span>🙁</span>Bad</button>
+              <button type="button" data-feel="0"><span>😫</span>Awful</button>
+            </div>
+            <div class="db-label">Effort <small>1 very easy · 10 max</small></div>
+            <div class="rpe-row" id="rpe-row"></div>
+            <textarea id="debrief-note" rows="2" placeholder="Note (optional)"></textarea>
+            <div class="recap-actions">
+              <button id="save-ride" class="choice primary">Save ride</button>
+              <button id="discard" class="choice" hidden>Discard</button>
+              <button id="short-back" class="ghost">Back</button>
+            </div>
           </div>
           <div class="pause-options">
             <div class="devices" data-devices></div>
@@ -151,6 +176,10 @@
             <button type="button" id="calibrate" class="ghost">Calibrate (spin-down)</button>
             <span id="cal-status" class="muted"></span>
           </div>
+        </fieldset>
+        <fieldset>
+          <legend>Keyboard shortcuts</legend>
+          <div id="shortcut-list" class="shortcut-list"></div>
         </fieldset>
         <div class="recap-actions">
           <button value="cancel" class="choice" formnovalidate>Cancel</button>

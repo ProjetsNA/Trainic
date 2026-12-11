@@ -25,7 +25,10 @@ export function setReading(metric: Metric, value: number): void {
 export function getReading(metric: Metric): number | null {
   const list = history.get(metric);
   const last = list?.[list.length - 1];
-  if (!last || performance.now() - last.at > STALE_MS) return null;
+  // Hidden tab (another tab or app in front): Chrome may deliver sensor updates late
+  // and in bursts, so a quiet sensor there isn't taken as a stop until 10 s.
+  const staleAfter = typeof document !== 'undefined' && document.visibilityState === 'hidden' ? KEEP_MS : STALE_MS;
+  if (!last || performance.now() - last.at > staleAfter) return null;
   return last.value;
 }
 

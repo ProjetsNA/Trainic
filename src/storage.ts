@@ -9,6 +9,14 @@ export interface SavedRide {
   seconds: number;
   avgPower: number | null;
   uploaded: boolean;
+  debrief?: Debrief;
+}
+
+/** How the ride felt (0 awful … 100 great), effort 1-10, and a note. All optional. */
+export interface Debrief {
+  feel: number | null;
+  rpe: number | null;
+  note: string | null;
 }
 
 const DB = 'trainic';

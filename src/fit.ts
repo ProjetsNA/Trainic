@@ -4,11 +4,12 @@ import { Encoder, Profile, Utils } from '@garmin/fitsdk';
 import type { RideData } from './recorder';
 import { computeStats, type RideStats } from './stats';
 import type { Settings } from './settings';
+import type { Debrief } from './storage';
 
 const fitTime = (ms: number): number => Utils.convertDateToDateTime(new Date(ms));
 const round = (v: number | null) => (v === null ? undefined : Math.round(v));
 
-export function buildFit(ride: RideData, stats: RideStats, settings: Settings): Uint8Array {
+export function buildFit(ride: RideData, stats: RideStats, settings: Settings, debrief?: Debrief): Uint8Array {
   const { samples } = ride;
   const events = [...ride.events];
   const first = samples[0].ts;
@@ -112,6 +113,9 @@ export function buildFit(ride: RideData, stats: RideStats, settings: Settings): 
     firstLapIndex: 0,
     numLaps: starts.length,
     thresholdPower: settings.ftp,
+    // Debrief, in the FIT fields made for it (feel 0-100, RPE x10). Apps that read them pick them up.
+    ...(debrief?.feel != null ? { workoutFeel: debrief.feel } : {}),
+    ...(debrief?.rpe != null ? { workoutRpe: debrief.rpe * 10 } : {}),
     trainingStressScore: stats.tss ?? undefined,
     intensityFactor: stats.intensity ?? undefined,
     ...totals,

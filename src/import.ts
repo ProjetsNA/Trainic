@@ -9,6 +9,15 @@ const num = (el: Element, name: string): number | null => {
   return v === null || v === '' ? null : Number(v);
 };
 
+/** Cadence="90" (or CadenceLow / CadenceHigh) as an rpm range. */
+function cadenceOf(el: Element, name: string): [number, number] | undefined {
+  const one = num(el, name);
+  if (one) return [one, one];
+  const lo = num(el, `${name}Low`);
+  const hi = num(el, `${name}High`);
+  return lo && hi ? [lo, hi] : undefined;
+}
+
 /** Keeps `to` only for real ramps. */
 const step = (seconds: number, from: number, to = from): Step =>
   to === from ? { seconds, from } : { seconds, from, to };
@@ -24,6 +33,7 @@ export function parseZwo(text: string, fallbackName: string): Workout {
   const steps: Step[] = [];
   for (const el of Array.from(body.children)) {
     const d = num(el, 'Duration') ?? 0;
+    const before = steps.length;
     switch (el.tagName) {
       case 'SteadyState': {
         const p = num(el, 'Power');
@@ -42,6 +52,10 @@ export function parseZwo(text: string, fallbackName: string): Workout {
         const reps = num(el, 'Repeat') ?? 1;
         const on = step(num(el, 'OnDuration') ?? 0, num(el, 'OnPower') ?? num(el, 'PowerOnLow') ?? 0, num(el, 'OnPower') ?? num(el, 'PowerOnHigh') ?? 0);
         const off = step(num(el, 'OffDuration') ?? 0, num(el, 'OffPower') ?? num(el, 'PowerOffLow') ?? 0, num(el, 'OffPower') ?? num(el, 'PowerOffHigh') ?? 0);
+        const onCad = cadenceOf(el, 'Cadence');
+        const offCad = cadenceOf(el, 'CadenceResting');
+        if (onCad) on.cadence = onCad;
+        if (offCad) off.cadence = offCad;
         for (let i = 0; i < reps; i++) steps.push({ ...on }, { ...off });
         break;
       }
@@ -50,6 +64,22 @@ export function parseZwo(text: string, fallbackName: string): Workout {
         steps.push({ seconds: d, from: 0, free: true });
         break;
       // textevent and other tags carry no target: ignored.
+    }
+    const added = steps.slice(before);
+    if (!added.length) continue;
+    // Cadence on a single block: Cadence="90" or CadenceLow/CadenceHigh.
+    if (el.tagName !== 'IntervalsT') {
+      const c = cadenceOf(el, 'Cadence');
+      if (c) added.forEach((s) => (s.cadence = c));
+    }
+    // Coach notes: <textevent timeoffset="30" message="..."/> inside the block,
+    // placed on the step (or the rep) where they fall.
+    for (const t of Array.from(el.getElementsByTagName('textevent')).concat(Array.from(el.getElementsByTagName('TextEvent')))) {
+      const text = (t.getAttribute('message') ?? t.getAttribute('Message') ?? '').trim();
+      let at = num(t, 'timeoffset') ?? num(t, 'TimeOffset') ?? 0;
+      if (!text) continue;
+      const target = added.find((s) => (at < s.seconds ? true : ((at -= s.seconds), false))) ?? added[added.length - 1];
+      (target.notes ??= []).push({ at: Math.max(0, Math.min(at, target.seconds - 1)), text });
     }
   }
   const usable = steps.filter((s) => s.seconds > 0);
