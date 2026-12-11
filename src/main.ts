@@ -664,7 +664,7 @@ function renderRecap(): void {
     seg.title = `Z${i + 1}: ${formatDuration(sec)}`;
     return seg;
   }));
-  if ($('recap').hidden) showShortPrompt(false);
+  if ($('recap').hidden) showShortPrompt(false, false);
 }
 
 function cell(label: string, value: string): HTMLElement {
@@ -705,7 +705,7 @@ $('rpe-row').onclick = (e) => {
   markDebrief();
 };
 
-function showShortPrompt(show: boolean): void {
+function showShortPrompt(show: boolean, rerender = true): void {
   $('pause-actions').hidden = show;
   $('debrief').hidden = !show;
   $('recap').classList.toggle('debriefing', show);
@@ -714,7 +714,7 @@ function showShortPrompt(show: boolean): void {
     $<HTMLTextAreaElement>('debrief-note').value = '';
     markDebrief();
   }
-  renderRecap();
+  if (rerender) renderRecap();
 }
 
 function togglePause(): void {
