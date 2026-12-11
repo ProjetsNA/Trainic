@@ -208,3 +208,10 @@ body.mini {
 .mini-power-tile.lit .l { color: #0b0d10; opacity: 0.75; }
 .mini-time { text-align: center; font-size: 6vw; color: var(--muted); padding-bottom: 4px; }
 .settings-form small.muted { color: var(--muted); font-size: 0.8rem; }
+
+/* ---------- ERG controls, under the workout name ---------- */
+.erg-row { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.erg-row .ghost { padding: 3px 9px; font-size: 0.85rem; }
+.erg-row #intensity { min-width: 3.2em; text-align: center; font-variant-numeric: tabular-nums; }
+.erg-row #erg-toggle.on { color: var(--accent); border-color: var(--accent); }
+.settings-form input[type=range] { padding: 0; accent-color: var(--accent); }

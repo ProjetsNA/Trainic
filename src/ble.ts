@@ -1,6 +1,7 @@
 // Bluetooth sensors: a smart trainer (FTMS, or Cycling Power as a fallback)
 // and a heart rate strap. Devices are remembered and reconnect on their own.
 
+import { attachControl, detachControl } from './control';
 import { setReading } from './live';
 
 const FTMS = 0x1826;
@@ -96,6 +97,7 @@ async function connect(kind: Kind, device: BluetoothDevice): Promise<void> {
 async function onDisconnect(kind: Kind, device: BluetoothDevice): Promise<void> {
   const slot = slots[kind];
   if (slot.device !== device) return;
+  if (kind === 'trainer') detachControl();
   slot.status = 'off';
   notifyStatus();
   for (const wait of [1, 2, 4, 8, 15, 30]) {
@@ -113,6 +115,7 @@ async function onDisconnect(kind: Kind, device: BluetoothDevice): Promise<void> 
 async function subscribeTrainer(server: BluetoothRemoteGATTServer): Promise<void> {
   try {
     await subscribe(server, FTMS, INDOOR_BIKE_DATA, parseIndoorBikeData);
+    await attachControl(server);
   } catch {
     await subscribe(server, CYCLING_POWER, CP_MEASUREMENT, parseCyclingPower);
   }

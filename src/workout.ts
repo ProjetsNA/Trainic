@@ -35,6 +35,33 @@ export function targetAt(w: Workout, t: number): number | null {
   return null;
 }
 
+/** The step under way at second `t`, with where it started; null past the end. */
+export function stepAt(w: Workout, t: number): { index: number; start: number } | null {
+  let start = 0;
+  for (let i = 0; i < w.steps.length; i++) {
+    if (t < start + w.steps[i].seconds) return { index: i, start };
+    start += w.steps[i].seconds;
+  }
+  return null;
+}
+
+/**
+ * Skip the rest of the current step: it ends now, so the plan, the ride clock
+ * and the chart stay on the same time line. Returns false past the end.
+ */
+export function skipStep(w: Workout, t: number): boolean {
+  const at = stepAt(w, t);
+  if (!at) return false;
+  const s = w.steps[at.index];
+  const done = Math.floor(t - at.start);
+  if (done <= 0) w.steps.splice(at.index, 1);
+  else {
+    const to = s.from + ((s.to ?? s.from) - s.from) * (done / s.seconds);
+    w.steps[at.index] = to === s.from || s.to === undefined ? { ...s, seconds: done } : { ...s, seconds: done, to };
+  }
+  return true;
+}
+
 /** A sample session, to preview the workout view with ?sim&workout. */
 export const DEMO_WORKOUT: Workout = {
   name: '4 x 4 min VO2',

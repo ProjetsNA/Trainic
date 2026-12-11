@@ -10,7 +10,8 @@ import { openMini, closeMini, updateMini } from './mini';
 import { saveRide, downloadFit, loadBestCurve, mergeCurves, saveBestCurve } from './storage';
 import { simEnabled, startSim } from './sim';
 import { readWorkoutFile, workoutFromLink } from './import';
-import { DEMO_WORKOUT, renderBlockList, totalSeconds, type Workout } from './workout';
+import { releaseControl, setResistance, setTargetPower } from './control';
+import { DEMO_WORKOUT, skipStep, stepAt, targetAt, renderBlockList, totalSeconds, type Workout } from './workout';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -128,6 +129,8 @@ const openSettings = () => {
   $<HTMLInputElement>('ftp').value = String(settings.ftp);
   $<HTMLInputElement>('maxhr').value = String(settings.maxHr);
   $<HTMLInputElement>('hrzones').value = settings.hrZoneStarts.join(', ');
+  $<HTMLInputElement>('resistance').value = String(settings.resistance);
+  $('resistance-value').textContent = String(settings.resistance);
   $<HTMLDialogElement>('settings').showModal();
 };
 $('open-settings').onclick = openSettings;
@@ -140,16 +143,59 @@ $<HTMLDialogElement>('settings').addEventListener('close', () => {
     ftp: Number($<HTMLInputElement>('ftp').value) || settings.ftp,
     maxHr: Number($<HTMLInputElement>('maxhr').value) || settings.maxHr,
     hrZoneStarts: parseZoneStarts($<HTMLInputElement>('hrzones').value),
+    resistance: Number($<HTMLInputElement>('resistance').value),
   };
   saveSettings(settings);
   if (recorder) renderRecap();
   else showHome();
 });
 
+$<HTMLInputElement>('resistance').oninput = () =>
+  ($('resistance-value').textContent = $<HTMLInputElement>('resistance').value);
+
 // ---------- Ride ----------
 
+// ERG: with a workout, the trainer holds the target power (times the intensity).
+// Outside a target (free ride, free steps, after the plan, ERG off) it uses the resistance setting.
+let ergOn = true;
+let intensity = 1;
+
+function targetWatts(seconds: number): number | null {
+  if (!workout || !ergOn) return null;
+  const at = stepAt(workout, seconds);
+  const t = targetAt(workout, seconds);
+  if (!at || t === null || workout.steps[at.index].free) return null;
+  return (workout.unit === 'ftp' ? t * settings.ftp : t) * intensity;
+}
+
+function driveTrainer(seconds: number): void {
+  const w = targetWatts(seconds);
+  if (w !== null) setTargetPower(w);
+  else setResistance(settings.resistance);
+}
+
+function setIntensity(v: number): void {
+  intensity = Math.min(1.5, Math.max(0.5, Math.round(v * 20) / 20));
+  renderRide();
+}
+$('int-up').onclick = () => setIntensity(intensity + 0.05);
+$('int-down').onclick = () => setIntensity(intensity - 0.05);
+$('erg-toggle').onclick = () => {
+  ergOn = !ergOn;
+  renderRide();
+};
+$('skip').onclick = () => {
+  if (recorder && workout && skipStep(workout, recorder.movingSeconds)) {
+    liveStatsAt = -1; // redraw the plan now
+    renderRide();
+  }
+};
+
 function startRide(plan: Workout | null): void {
-  workout = plan;
+  // A copy: skipping a step edits the plan for this ride only.
+  workout = plan && { ...plan, steps: plan.steps.map((st) => ({ ...st })) };
+  ergOn = true;
+  intensity = 1;
   hideBanner();
   $('home').hidden = true;
   $('ride').hidden = false;
@@ -180,7 +226,8 @@ function renderRide(): void {
     $('live-chart').replaceChildren(renderChart(recorder.data.samples, settings, workout));
     if (workout) {
       const left = Math.max(0, totalSeconds(workout) - seconds);
-      $('workout-line').textContent = `${workout.name} · ${formatDuration(left)} left`;
+      const target = targetWatts(seconds);
+      $('workout-line').textContent = `${workout.name} · ${formatDuration(left)} left${target !== null ? ` · target ${Math.round(target)} W` : ''}`;
       $('block-list').replaceChildren(renderBlockList(workout, seconds));
     }
     $('plan').classList.toggle('empty', !workout);
@@ -188,6 +235,11 @@ function renderRide(): void {
   }
   const st = liveStats!;
   const has = seconds > 0;
+  driveTrainer(seconds);
+  $('erg-row').hidden = !workout;
+  $('erg-toggle').textContent = ergOn ? 'ERG on' : 'ERG off';
+  $('erg-toggle').classList.toggle('on', ergOn);
+  $('intensity').textContent = `${Math.round(intensity * 100)}%`;
 
   gauge.update(power, settings);
   $('time').textContent = formatDuration(seconds);
@@ -316,6 +368,9 @@ document.addEventListener('keydown', (e) => {
   } else if (e.code === 'Space' && !(e.target instanceof HTMLInputElement)) {
     e.preventDefault();
     togglePause();
+  } else if (workout && (e.code === 'ArrowUp' || e.code === 'ArrowDown')) {
+    e.preventDefault();
+    setIntensity(intensity + (e.code === 'ArrowUp' ? 0.05 : -0.05));
   }
 });
 
@@ -332,6 +387,7 @@ $('fullscreen').onclick = () => {
 $('mini').onclick = () => openMini().catch((err) => alert(`The mini window needs Chrome 116 or later. (${err.message})`));
 
 function endRide(): void {
+  releaseControl();
   recorder = null;
   menuOpen = false;
   workout = null;
