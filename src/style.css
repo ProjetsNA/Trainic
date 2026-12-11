@@ -279,10 +279,7 @@ body.mini {
 .tile.primary.has-profile { background: var(--panel); border: 2px solid var(--accent); gap: 6px; justify-content: flex-end; }
 .tile.primary.has-profile small { color: var(--text); }
 .lib-item .profile { height: 32px; margin-top: 6px; }
-.block-bar { width: min(240px, 20vw); height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; margin-top: 6px; }
-.block-bar span { display: block; height: 100%; width: 0; transition: width 1s linear, background 0.4s; }
 .phone { position: relative; }
-.phone-bar { width: 100%; height: 12px; border-radius: 6px; margin-top: -4px; }
 .phone.paused > :not(.phone-pause) { opacity: 0.3; }
 .phone-pause { position: absolute; }
 .phone-pause span { width: 12vw; height: 40vh; }
@@ -336,3 +333,26 @@ kbd { min-width: 3.2em; text-align: center; padding: 2px 6px; border: 1px solid 
 .settings-form { gap: clamp(8px, 1.6vh, 14px); }
 @media (max-height: 720px) { .settings-form small.muted { display: none; } }
 @media (max-height: 700px) { dialog { padding: 14px 20px; } }
+
+/* ---------- Block list pills, block progress above the gauge ---------- */
+.blocks { gap: 2px; font-size: clamp(0.78rem, 1.7vh, 1rem); }
+.blocks li { padding: clamp(2px, 0.45vh, 5px) 8px; justify-content: flex-start; align-items: center; }
+.blocks li .block-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.blocks li .block-left { margin-left: auto; }
+.blocks .pill { flex: none; min-width: 4.6em; text-align: center; padding: 0 6px; border-radius: 999px; color: #0b0d10; font-weight: 700; font-size: 0.82em; line-height: 1.5; white-space: nowrap; }
+.blocks li.current { border-left: none; }
+.plan #block-list { max-height: clamp(80px, 32vh, 320px); }
+.block-prog { width: min(520px, 40vw); margin-bottom: clamp(4px, 1vh, 12px); flex: none; }
+.bp-info { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: clamp(0.9rem, 2vh, 1.15rem); color: var(--muted); margin-bottom: clamp(3px, 0.7vh, 7px); }
+.bp-info b { color: var(--text); }
+.bp-info > span:first-child { min-width: 4.5em; }
+.bp-left { font-size: clamp(1.4rem, 3.6vh, 2.2rem); font-weight: 800; color: var(--text); min-width: 3.2em; text-align: right; }
+.bp-ramp { font-size: 0.8em; font-weight: 600; }
+.bp-segs { display: flex; gap: 5px; height: clamp(18px, 3.6vh, 36px); }
+.bp-segs span { flex: 1 1 0; min-width: 4px; border-radius: 7px; background: var(--line); overflow: hidden; position: relative; }
+.bp-segs u { position: absolute; inset: 0; opacity: 0.22; }
+.bp-segs i { position: relative; display: block; height: 100%; width: 0; transition: width 1s linear; }
+.bp-segs span.done i { opacity: 0.45; }
+.phone-prog { width: 100%; margin: 0; }
+.phone-prog .bp-info { font-size: 1rem; }
+.phone-prog .bp-segs { height: 30px; }

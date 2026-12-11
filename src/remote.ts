@@ -2,6 +2,7 @@
 // public broker (only to find each other); the numbers then go straight from
 // one to the other over WebRTC. The phone displays, and a tap on it pauses the ride.
 
+import { renderProgress } from './progress';
 import Peer, { type DataConnection, type PeerOptions } from 'peerjs';
 
 export interface ScreenState {
@@ -13,7 +14,15 @@ export interface ScreenState {
   paused: boolean;
   line: string; // workout name, time left, target
   block: string; // current block and its time left
-  progress: { frac: number; color: string } | null; // how far into the current interval
+  progress: BlockProgress | null; // where you are in the current block
+}
+
+/** Rep, target and countdown, plus one segment per step of the block (fill 0-1). */
+export interface BlockProgress {
+  rep: string; // HTML, e.g. "Rep <b>2/3</b>", empty for a single block
+  target: string; // HTML: current target in W and % (with where a ramp ends)
+  left: string; // countdown of the step under way
+  segs: { flex: number; color: string; fill: number }[];
 }
 
 let pauseFn: () => void = () => undefined;
@@ -107,13 +116,16 @@ export function runPhoneScreen(id: string, root: HTMLElement): void {
     <div class="phone">
       <div class="phone-line" data-line></div>
       <div class="phone-block" data-block></div>
+      <div class="block-prog phone-prog" data-prog hidden>
+        <div class="bp-info"><span data-bp-rep></span><span data-bp-target></span><span class="bp-left" data-bp-left></span></div>
+        <div class="bp-segs" data-bp-segs></div>
+      </div>
       <div class="phone-power" data-power-tile><span data-power>--</span></div>
       <div class="phone-row">
         <div><span data-hr>--</span><small>bpm</small></div>
         <div><span data-cad>--</span><small>rpm</small></div>
       </div>
       <div class="phone-time" data-time>0:00</div>
-      <div class="block-bar phone-bar" data-bar hidden><span></span></div>
       <div class="phone-status" data-status>Looking for Trainic on your Mac…</div>
       <div class="pause-sign phone-pause" data-pause hidden><span></span><span></span></div>
     </div>`;
@@ -147,13 +159,7 @@ export function runPhoneScreen(id: string, root: HTMLElement): void {
       q('[data-time]').textContent = d.time;
       q('[data-pause]').hidden = !d.paused;
       q('.phone').classList.toggle('paused', d.paused);
-      const bar = q('[data-bar]');
-      bar.hidden = !d.progress;
-      if (d.progress) {
-        const fill = bar.firstElementChild as HTMLElement;
-        fill.style.width = `${(d.progress.frac * 100).toFixed(2)}%`;
-        fill.style.background = d.progress.color;
-      }
+      renderProgress(q('[data-prog]'), d.progress);
       q('[data-line]').textContent = d.line;
       q('[data-block]').textContent = d.block;
     });

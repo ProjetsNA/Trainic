@@ -10,11 +10,12 @@ import { listRides, saveRide, downloadFit, loadBestCurve, loadYearCurve, mergeCu
 import { simEnabled, startSim } from './sim';
 import { beep, primeAudio } from './beep';
 import { LIBRARY } from './library';
-import { onPhonePause, sendScreen, sharingWasOn, startSharing } from './remote';
+import { onPhonePause, sendScreen, sharingWasOn, startSharing, type BlockProgress } from './remote';
+import { renderProgress } from './progress';
 import QRCode from 'qrcode';
 import { curvesFromLink, readWorkoutFile, workoutFromLink } from './import';
 import { calibrate, cancelCalibration, releaseControl, setResistance, setTargetPower } from './control';
-import { DEMO_WORKOUT, backStep, isUnstructured, plannedFtpSeries, skipStep, stepAt, stepWatts, targetAt, renderBlockList, totalSeconds, type Workout } from './workout';
+import { DEMO_WORKOUT, backStep, blockPosition, isUnstructured, stepColor, plannedFtpSeries, skipStep, stepAt, stepWatts, targetAt, renderBlockList, totalSeconds, type Workout } from './workout';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -492,7 +493,7 @@ function renderRide(): void {
       $('workout-line').textContent = left === 0
         ? `${workout.name} · done · free ride`
         : `${workout.name} · ${formatDuration(left)} left${target !== null ? ` · target ${Math.round(target)} W` : ''}`;
-      $('block-list').replaceChildren(renderBlockList(workout, seconds));
+      $('block-list').replaceChildren(renderBlockList(workout, seconds, settings));
     } else {
       $('block-list').replaceChildren(...renderLaps(recorder.data));
       const left = freePlan ? Math.max(0, totalSeconds(freePlan) - seconds) : 0;
@@ -539,14 +540,9 @@ function renderRide(): void {
 
   const at = workout ? stepAt(workout, seconds) : null;
   const blockEl = $('block-list').querySelector('.current');
-  // Under the clock: how far into the current interval, in its target's colour.
-  const progress = at && workout ? blockProgress(workout, at, seconds) : null;
-  $('block-bar').hidden = !progress;
-  if (progress) {
-    const fill = $('block-bar').firstElementChild as HTMLElement;
-    fill.style.width = `${(progress.frac * 100).toFixed(2)}%`;
-    fill.style.background = progress.color;
-  }
+  // Above the gauge: rep, target, countdown, and one segment per step of the block.
+  const progress = workout ? blockProgress(workout, seconds) : null;
+  renderProgress($('block-prog'), progress);
   sendScreen({
     power,
     hr: hrShown,
@@ -555,7 +551,7 @@ function renderRide(): void {
     zoneColor: power === null ? null : powerZone(power, settings).color,
     paused,
     line: workout ? $('workout-line').textContent ?? '' : '',
-    block: at && blockEl ? (blockEl.textContent ?? '').replace(/(\d+:\d\d left)/, ' · $1') : '',
+    block: at && blockEl ? [blockEl.querySelector('.block-text')?.textContent, blockEl.querySelector('.block-left')?.textContent].filter(Boolean).join(' · ') : '',
     progress,
   });
 
@@ -569,13 +565,33 @@ function renderRide(): void {
   });
 }
 
-function blockProgress(w: Workout, at: { index: number; start: number }, t: number): { frac: number; color: string } {
-  const step = w.steps[at.index];
-  const frac = Math.min(1, (t - at.start) / step.seconds);
-  if (step.free) return { frac, color: '#8a8f98' };
-  const [a, b] = stepWatts(w, step, settings.ftp);
-  return { frac, color: powerZone(a + (b - a) * frac, settings).color };
+function blockProgress(w: Workout, t: number): BlockProgress | null {
+  const pos = blockPosition(w, t);
+  if (!pos) return null;
+  const { block, rep, stepIndex, firstIndex, stepStart } = pos;
+  const step = w.steps[stepIndex];
+  const n = block.steps.length * block.reps;
+  const segs = w.steps.slice(firstIndex, firstIndex + n).map((s, i) => ({
+    flex: s.seconds,
+    color: stepColor(w, s, settings),
+    fill: firstIndex + i < stepIndex ? 1 : firstIndex + i === stepIndex ? Math.min(1, (t - stepStart) / s.seconds) : 0,
+  }));
+  let target = 'Free ride';
+  if (!step.free) {
+    const k = (t - stepStart) / step.seconds;
+    const [a, b] = stepWatts(w, step, settings.ftp);
+    const now = (a + (b - a) * k) * intensity;
+    target = `<b>${Math.round(now)} W</b> · ${Math.round((now / settings.ftp) * 100)}%`;
+    if (b !== a) target += ` <span class="bp-ramp">${b > a ? '↗' : '↘'} ${Math.round(b * intensity)} W</span>`;
+  }
+  return {
+    rep: block.reps > 1 ? `Rep <b>${rep}/${block.reps}</b>` : '',
+    target,
+    left: formatDuration(Math.max(0, stepStart + step.seconds - t)),
+    segs,
+  };
 }
+
 
 /** Free ride laps: time and average power of each, the one under way highlighted. */
 function renderLaps(data: RideData): HTMLElement[] {
@@ -626,7 +642,7 @@ function renderRecap(): void {
     $('chart').replaceChildren(renderPowerCurve(ride, mergeCurves(loadBestCurve(), ride), mergeCurves(loadYearCurve(), ride)));
   }
   $('pause-blocks').hidden = !workout;
-  if (workout) $('pause-blocks').replaceChildren(renderBlockList(workout, recorder.movingSeconds));
+  if (workout) $('pause-blocks').replaceChildren(renderBlockList(workout, recorder.movingSeconds, settings));
   const total = s.zoneSeconds.reduce((a, b) => a + b, 0) || 1;
   $('zone-bar').replaceChildren(...s.zoneSeconds.map((sec, i) => {
     const seg = document.createElement('span');

@@ -1,3 +1,5 @@
+import { powerZone, type Settings } from './settings';
+
 // A structured workout: a list of steps with power targets, in % of FTP or in watts.
 // Synced workouts (Nolio) will be converted into this shape.
 
@@ -191,11 +193,36 @@ function formatTarget(w: Workout, v: number): string {
   return w.unit === 'ftp' ? `${Math.round(v * 100)}%` : `${Math.round(v)} W`;
 }
 
+/** "40→65%" or "120→180 W". */
+function formatRange(w: Workout, a: number, b: number): string {
+  return w.unit === 'ftp' ? `${Math.round(a * 100)}→${Math.round(b * 100)}%` : `${Math.round(a)}→${Math.round(b)} W`;
+}
+
+/** A step's colour: its zone, or a fade from start zone to end zone for a ramp. */
+export function stepColor(w: Workout, s: Step, settings: Settings): string {
+  if (s.free) return '#8a8f98';
+  const [a, b] = stepWatts(w, s, settings.ftp);
+  const ca = powerZone(a, settings).color;
+  const cb = powerZone(b, settings).color;
+  return ca === cb ? ca : `linear-gradient(90deg, ${ca}, ${cb})`;
+}
+
+/** The intensity pill of a block: its target, or the first (hardest) step of a set. */
+function blockPill(w: Workout, b: Block, settings: Settings): HTMLElement {
+  const s = b.steps[0];
+  const pill = document.createElement('span');
+  pill.className = 'pill';
+  pill.style.background = stepColor(w, s, settings);
+  const to = s.to ?? s.from;
+  pill.textContent = s.free ? 'free' : to === s.from ? formatTarget(w, s.from) : formatRange(w, s.from, to);
+  return pill;
+}
+
 function describeStep(w: Workout, s: Step): string {
   const d = formatStepDuration(s.seconds);
   if (s.free) return `${d} free ride`;
   const to = s.to ?? s.from;
-  return to === s.from ? `${d} at ${formatTarget(w, s.from)}` : `${d} from ${formatTarget(w, s.from)} to ${formatTarget(w, to)}`;
+  return to === s.from ? `${d} at ${formatTarget(w, s.from)}` : `${d} ${formatRange(w, s.from, to)}`;
 }
 
 export function describeBlock(w: Workout, b: Block): string {
@@ -204,7 +231,7 @@ export function describeBlock(w: Workout, b: Block): string {
 }
 
 /** The written workout as a list, with what's done dimmed and the current block highlighted. */
-export function renderBlockList(w: Workout, elapsed: number): HTMLOListElement {
+export function renderBlockList(w: Workout, elapsed: number, settings: Settings): HTMLOListElement {
   const list = document.createElement('ol');
   list.className = 'blocks';
   for (const b of blocks(w)) {
@@ -213,8 +240,9 @@ export function renderBlockList(w: Workout, elapsed: number): HTMLOListElement {
     const end = b.start + b.repSeconds * b.reps;
     const li = document.createElement('li');
     const text = document.createElement('span');
+    text.className = 'block-text';
     text.textContent = describeBlock(w, b);
-    li.append(text);
+    li.append(blockPill(w, b, settings), text);
     if (elapsed >= end) li.className = 'done';
     else if (elapsed >= b.start) {
       li.className = 'current';
@@ -229,4 +257,28 @@ export function renderBlockList(w: Workout, elapsed: number): HTMLOListElement {
     list.append(li);
   }
   return list;
+}
+
+/** Where the ride is inside the current block: its steps, the rep and the step under way. */
+export interface BlockPosition {
+  block: Block;
+  rep: number; // 1-based
+  stepIndex: number; // index in w.steps of the step under way
+  firstIndex: number; // index in w.steps of the block's first step
+  stepStart: number; // seconds from the workout start
+}
+
+export function blockPosition(w: Workout, t: number): BlockPosition | null {
+  let index = 0;
+  for (const b of blocks(w)) {
+    const n = b.steps.length * b.reps;
+    const end = b.start + b.repSeconds * b.reps;
+    if (t < end) {
+      const at = stepAt(w, t);
+      if (!at) return null;
+      return { block: b, rep: Math.floor((t - b.start) / b.repSeconds) + 1, stepIndex: at.index, firstIndex: index, stepStart: at.start };
+    }
+    index += n;
+  }
+  return null;
 }
