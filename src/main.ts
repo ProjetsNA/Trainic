@@ -375,3 +375,8 @@ if (simEnabled()) startSim(settings.ftp);
 else if (!ble.bluetoothAvailable()) $('bt-warning').hidden = false;
 else ble.reconnectRemembered();
 showHome();
+
+// A new workout link opened in this same tab: reload to pick it up (never mid-ride).
+window.addEventListener('hashchange', () => {
+  if (!recorder && location.hash.includes('w=')) location.reload();
+});
