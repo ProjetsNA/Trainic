@@ -732,14 +732,6 @@ function renderRecap(): void {
     const count = (k: number, emoji: string, one: string, many: string) => (k ? `${emoji} ${k} ${k === 1 ? one : many}` : '');
     $('cp-records').textContent = [count(records.pr.size, '🏆', 'new PR', 'new PRs'), count(records.year.size, '⭐', 'best in 365 days', 'bests in 365 days')].filter(Boolean).join(' · ');
   }
-  const total = s.zoneSeconds.reduce((a, b) => a + b, 0) || 1;
-  $('zone-bar').replaceChildren(...s.zoneSeconds.map((sec, i) => {
-    const seg = document.createElement('span');
-    seg.style.flexGrow = String(sec / total);
-    seg.style.background = POWER_ZONES[i].color;
-    seg.title = `Z${i + 1}: ${formatDuration(sec)}`;
-    return seg;
-  }));
   if ($('recap').hidden) showShortPrompt(false, false);
 }
 
