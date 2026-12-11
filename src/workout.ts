@@ -11,6 +11,7 @@ export interface Step {
   part?: Step; // the done part of a step cut short by Next or Back: the full step
   cadence?: [number, number]; // prescribed cadence range in rpm (same twice for one value)
   notes?: { at: number; text: string }[]; // coach notes, seconds into the step
+  orig?: number; // index of this step in the plan as it was before any Next or Back
 }
 
 export interface Workout {
@@ -18,6 +19,7 @@ export interface Workout {
   unit: 'ftp' | 'watts'; // 'ftp': fraction of FTP (1 = 100%); 'watts': absolute
   steps: Step[];
   test?: 'ramp' | 'ftp20' | 'cp5' | 'cpShort'; // FTP tests suggest a new FTP; CP tests show your bests
+  original?: Step[]; // the plan as it was before any Next or Back (set when a ride starts)
 }
 
 /** A step's targets in watts. */
@@ -106,7 +108,10 @@ export function backStep(w: Workout, t: number): boolean {
   const cur = w.steps[at.index];
   const done = Math.floor(t - at.start);
   const replay = [fresh(cur)];
-  if (done < 5) {
+  if (done < 5 && w.original && cur.orig !== undefined) {
+    // The planned step before this one, even if Next skipped it entirely.
+    if (cur.orig > 0) replay.unshift({ ...w.original[cur.orig - 1], orig: cur.orig - 1 });
+  } else if (done < 5) {
     // The step before, skipping the bits left by earlier Back presses on this same step.
     let i = at.index - 1;
     while (i >= 0 && w.steps[i].part && sameStep(fresh(w.steps[i]), fresh(cur))) i--;

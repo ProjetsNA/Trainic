@@ -16,7 +16,7 @@ import { attachChartHover, refreshChartHover } from './hover';
 import QRCode from 'qrcode';
 import { curvesFromLink, readWorkoutFile, workoutFromLink } from './import';
 import { calibrate, cancelCalibration, releaseControl, setResistance, setTargetPower } from './control';
-import { DEMO_WORKOUT, backStep, blockPosition, isUnstructured, stepColor, plannedFtpSeries, skipStep, stepAt, stepWatts, targetAt, renderBlockList, totalSeconds, type Workout } from './workout';
+import { DEMO_WORKOUT, backStep, blocks, isUnstructured, stepColor, plannedFtpSeries, skipStep, stepAt, stepWatts, targetAt, renderBlockList, totalSeconds, type Workout } from './workout';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -478,7 +478,9 @@ function startRide(plan: Workout | null, resumeFrom?: RideData): void {
   freePlan = plan && isUnstructured(plan) ? plan : null;
   if (freePlan) plan = null;
   // A copy: skipping a step edits the plan for this ride only.
-  workout = plan && { ...plan, steps: plan.steps.map((st) => ({ ...st })) };
+  workout = plan && { ...plan, steps: plan.steps.map((st, i) => ({ orig: i, ...st })) };
+  // Keep the plan as written, so the interval bar shows every planned rep whatever Next/Back do.
+  if (workout && !workout.original) workout.original = plan!.steps.map((st) => ({ ...st }));
   saveDraftPlan(workout ?? freePlan);
   ergOn = false;
   intensity = 1;
@@ -596,15 +598,35 @@ function renderRide(): void {
 }
 
 function blockProgress(w: Workout, t: number): BlockProgress | null {
-  const pos = blockPosition(w, t);
-  if (!pos) return null;
-  const { block, rep, stepIndex, firstIndex, stepStart } = pos;
-  const step = w.steps[stepIndex];
+  const at = stepAt(w, t);
+  if (!at) return null;
+  const step = w.steps[at.index];
+  const stepStart = at.start;
+  const plan: Workout = { ...w, steps: w.original ?? w.steps };
+  const o = w.original && step.orig !== undefined ? step.orig : at.index;
+  // The block of the plan as written that holds this step, and its first step's index there.
+  let first = 0;
+  let block = null as ReturnType<typeof blocks>[number] | null;
+  for (const b of blocks(plan)) {
+    const n = b.steps.length * b.reps;
+    if (o < first + n) { block = b; break; }
+    first += n;
+  }
+  if (!block) return null;
   const n = block.steps.length * block.reps;
-  const segs = w.steps.slice(firstIndex, firstIndex + n).map((s, i) => ({
+  const rep = Math.floor((o - first) / block.steps.length) + 1;
+  // How much of each planned step was ridden: the current go for this step,
+  // the best earlier go for the others. Skipped parts stay dark.
+  const ridden = new Map<number, number>();
+  w.steps.forEach((s, i) => {
+    const j = w.original ? s.orig : i;
+    if (j !== undefined && i < at.index && j !== o) ridden.set(j, Math.max(ridden.get(j) ?? 0, s.seconds));
+  });
+  const segs = plan.steps.slice(first, first + n).map((s, i) => ({
     flex: s.seconds,
-    color: stepColor(w, s, settings),
-    fill: firstIndex + i < stepIndex ? 1 : firstIndex + i === stepIndex ? Math.min(1, (t - stepStart) / s.seconds) : 0,
+    color: stepColor(plan, s, settings),
+    fill: first + i === o ? Math.min(1, (t - stepStart) / s.seconds)
+      : Math.min(1, (ridden.get(first + i) ?? 0) / s.seconds),
   }));
   let target = 'Free ride';
   if (!step.free) {
@@ -779,18 +801,28 @@ function quit(save: boolean): void {
   if (save) finishRide(data, plan, debrief);
 }
 
-// Quit: the debrief first (skip it by just saving), with Discard for a short ride.
+// Quit: the debrief first, always with Save and Discard. Discard is immediate under
+// 5 min; past that it asks once more on the button itself, so a long ride isn't lost to a misclick.
 $('finish').onclick = () => {
   if (!recorder) return;
-  const short = recorder.movingSeconds < SHORT_RIDE_S;
-  $('short-note').textContent = `Short ride (${formatDuration(recorder.movingSeconds)}). Save it or discard it?`;
-  $('short-note').hidden = !short;
-  $('discard').hidden = !short;
+  resetDiscard();
   showShortPrompt(true);
 };
-$('discard').onclick = () => quit(false);
+function resetDiscard(): void {
+  $('discard').textContent = 'Discard';
+  $('discard').classList.remove('confirm');
+}
+$('discard').onclick = () => {
+  if (!recorder) return;
+  if (recorder.movingSeconds >= SHORT_RIDE_S && !$('discard').classList.contains('confirm')) {
+    $('discard').textContent = `Discard ${formatDuration(recorder.movingSeconds)}? Click again`;
+    $('discard').classList.add('confirm');
+    return;
+  }
+  quit(false);
+};
 $('save-ride').onclick = () => quit(true);
-$('short-back').onclick = () => showShortPrompt(false);
+$('short-back').onclick = () => { resetDiscard(); showShortPrompt(false); };
 
 // Keyboard shortcuts on the ride screen; each one can be turned off in settings.
 document.addEventListener('keydown', (e) => {
