@@ -707,18 +707,20 @@ function renderRecap(): void {
   const s = computeStats(recorder.data.samples, settings);
   $('recap-title').textContent =
     !$('debrief').hidden ? 'Debrief'
-    : recorder.state === 'autopaused' ? 'Paused · pedal to continue'
-    : recorder.state === 'paused' ? 'Paused · space bar to continue'
-    : 'Recording';
+    : recorder.state === 'autopaused' ? 'Stats · paused, pedal to continue'
+    : recorder.state === 'paused' ? 'Stats · paused, space bar to continue'
+    : 'Stats';
   const cells: [string, string][] = [
     ['Time', formatDuration(s.seconds)],
+    ['Distance', `${s.distanceKm.toFixed(1)} km`],
+    ['TSS', n(s.tss)],
+    ['Work', `${n(s.kj)} kJ`],
     ['Avg power', `${n(s.avgPower)} W`],
     ['Norm. power', `${n(s.np)} W`],
-    ['TSS', n(s.tss)],
+    ['Max power', `${n(s.maxPower)} W`],
+    ['Avg cadence', `${n(s.avgCadence)} rpm`],
     ['Avg HR', `${n(s.avgHr)} bpm`],
     ['Max HR', `${n(s.maxHr)} bpm`],
-    ['Avg cadence', `${n(s.avgCadence)} rpm`],
-    ['Work', `${n(s.kj)} kJ`],
   ];
   $('recap-grid').replaceChildren(...cells.map(([label, value]) => cell(label, value)));
   // Leave the curve alone while the pointer is reading it.
