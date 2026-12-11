@@ -9,7 +9,7 @@ import { createGauge } from './gauge';
 import { openMini, closeMini, updateMini } from './mini';
 import { saveRide, downloadFit, loadBestCurve, mergeCurves, saveBestCurve } from './storage';
 import { simEnabled, startSim } from './sim';
-import { readWorkoutFile } from './import';
+import { readWorkoutFile, workoutFromLink } from './import';
 import { DEMO_WORKOUT, renderBlockList, totalSeconds, type Workout } from './workout';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -98,7 +98,23 @@ workoutInput.onchange = () => {
   startFromFile(workoutInput.files?.[0]);
   workoutInput.value = '';
 };
-$('workout').onclick = () => (demoWorkout ? startRide(DEMO_WORKOUT) : workoutInput.click());
+// A workout in the link (#w=...) becomes today's workout: one click to start.
+let linked: Workout | null = null;
+try {
+  linked = workoutFromLink(location.hash);
+} catch {
+  showBanner("The workout in this link can't be read. Free ride, or load the file instead.");
+}
+if (linked) {
+  const mins = Math.round(totalSeconds(linked) / 60);
+  $('workout').innerHTML = `Today's workout<small></small>`;
+  $('workout').querySelector('small')!.textContent = `${linked.name} · ${Math.floor(mins / 60)}h${String(mins % 60).padStart(2, '0')}`;
+  $('workout').classList.add('primary');
+  $('free-ride').classList.remove('primary');
+  $('load-file').hidden = false;
+}
+$('workout').onclick = () => (demoWorkout ? startRide(DEMO_WORKOUT) : linked ? startRide(linked) : workoutInput.click());
+$('load-file').onclick = () => workoutInput.click();
 document.addEventListener('dragover', (e) => {
   if (!recorder) e.preventDefault();
 });

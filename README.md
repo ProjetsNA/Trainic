@@ -17,6 +17,8 @@ Add `?sim` to the URL (for example `http://localhost:5173/?sim`) to ride with si
 
 To ride a workout, export it from Nolio (open the workout, "..." > Exporter > .zwo) and pick or drop the file on the Workout button. Trainic reads .zwo, .mrc and .erg files.
 
+A link can also carry the workout: `#w=<the file, base64url>`. Opening it shows "Today's workout" ready to start (Claude builds these links from Nolio).
+
 ## How it works
 
 - `src/ble.ts`: trainer (FTMS, or Cycling Power as a fallback) and heart rate strap over Web Bluetooth, with auto-reconnect.

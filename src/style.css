@@ -33,6 +33,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 .choice small { font-size: 0.8rem; font-weight: 400; color: var(--muted); }
 .choice.primary { background: var(--accent); border-color: var(--accent); }
+.choice.primary small { color: rgba(255, 255, 255, 0.85); }
 .choice:disabled { opacity: 0.45; cursor: default; }
 
 .chip {

@@ -78,10 +78,25 @@ export function parseErgMrc(text: string, fallbackName: string): Workout {
   return { name: tidyName(name), unit: percent ? 'ftp' : 'watts', steps };
 }
 
-export async function readWorkoutFile(file: File): Promise<Workout> {
-  const text = await file.text();
-  const base = file.name.replace(/\.[^.]+$/, '');
-  if (/\.zwo$/i.test(file.name) || text.includes('<workout_file')) return parseZwo(text, base);
-  if (/\.(erg|mrc)$/i.test(file.name) || /\[COURSE DATA\]/i.test(text)) return parseErgMrc(text, base);
+function parseWorkoutText(text: string, fileName: string): Workout {
+  const base = fileName.replace(/\.[^.]+$/, '') || 'Workout';
+  if (/\.zwo$/i.test(fileName) || text.includes('<workout_file')) return parseZwo(text, base);
+  if (/\.(erg|mrc)$/i.test(fileName) || /\[COURSE DATA\]/i.test(text)) return parseErgMrc(text, base);
   throw new Error('Trainic reads .zwo, .erg and .mrc workout files.');
+}
+
+export async function readWorkoutFile(file: File): Promise<Workout> {
+  return parseWorkoutText(await file.text(), file.name);
+}
+
+/**
+ * A workout handed over in the link: #w=<the .zwo/.mrc/.erg file, base64url>.
+ * Claude builds these links from Nolio so one click opens Trainic ready to ride.
+ */
+export function workoutFromLink(hash: string): Workout | null {
+  const w = new URLSearchParams(hash.replace(/^#/, '')).get('w');
+  if (!w) return null;
+  const b64 = w.replace(/-/g, '+').replace(/_/g, '/');
+  const bytes = Uint8Array.from(atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4)), (c) => c.charCodeAt(0));
+  return parseWorkoutText(new TextDecoder().decode(bytes), '');
 }
