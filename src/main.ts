@@ -709,11 +709,20 @@ function cell(label: string, value: string): HTMLElement {
 
 let feel: number | null = null;
 let rpe: number | null = null;
+/** Effort colours as in Nolio: green at 1, blue at 4, red at 10, blended in between. */
+function rpeColor(i: number): string {
+  const stops: [number, number[]][] = [[1, [34, 197, 94]], [4, [59, 130, 246]], [10, [239, 68, 68]]];
+  const k = i <= 4 ? 0 : 1;
+  const [[a, ca], [b, cb]] = [stops[k], stops[k + 1]];
+  const t = (i - a) / (b - a);
+  return `rgb(${ca.map((c, j) => Math.round(c + (cb[j] - c) * t)).join(', ')})`;
+}
 for (let i = 1; i <= 10; i++) {
   const b = document.createElement('button');
   b.type = 'button';
   b.textContent = String(i);
   b.dataset.rpe = String(i);
+  b.style.setProperty('--rpe', rpeColor(i));
   $('rpe-row').append(b);
 }
 function markDebrief(): void {
