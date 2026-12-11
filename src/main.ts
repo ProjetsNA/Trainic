@@ -10,13 +10,13 @@ import { type Debrief, deleteRide, listRides, saveRide, downloadFit, loadBestCur
 import { simEnabled, startSim } from './sim';
 import { beep, primeAudio } from './beep';
 import { LIBRARY } from './library';
-import { onPhonePause, sendScreen, sharingWasOn, startSharing, type BlockProgress } from './remote';
+import { onPhonePause, sendScreen, sharingWasOn, startSharing, type BlockProgress, type NextStep } from './remote';
 import { renderProgress } from './progress';
 import { attachChartHover, refreshChartHover } from './hover';
 import QRCode from 'qrcode';
 import { curvesFromLink, readWorkoutFile, workoutFromLink } from './import';
 import { calibrate, cancelCalibration, releaseControl, setResistance, setTargetPower } from './control';
-import { DEMO_WORKOUT, applyIntensity, backStep, blocks, scaleStep, isUnstructured, stepColor, plannedFtpSeries, skipStep, stepAt, stepWatts, targetAt, renderBlockList, totalSeconds, type Workout } from './workout';
+import { DEMO_WORKOUT, applyIntensity, formatStepDuration, stepPill, backStep, blocks, scaleStep, isUnstructured, stepColor, plannedFtpSeries, skipStep, stepAt, stepWatts, targetAt, renderBlockList, totalSeconds, type Workout } from './workout';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -606,6 +606,7 @@ function renderRide(): void {
     line: workout ? $('workout-line').textContent ?? '' : '',
     block: at && blockEl ? [blockEl.querySelector('.block-text')?.textContent, blockEl.querySelector('.block-left')?.textContent].filter(Boolean).join(' · ') : '',
     progress,
+    next: workout && at ? nextStep(workout, at, seconds) : null,
   });
 
   updateMini({
@@ -616,6 +617,22 @@ function renderRide(): void {
     zone: power === null ? null : powerZone(power, settings),
     paused,
   });
+}
+
+/** The step after the one under way (or free ride once the plan ends), for the phone. */
+function nextStep(w: Workout, at: { index: number; start: number }, t: number): NextStep {
+  const s = w.steps[at.index + 1];
+  const inS = formatDuration(Math.max(0, at.start + w.steps[at.index].seconds - t));
+  if (!s) return { pill: 'free', color: '#6b7280', length: 'Free ride', watts: '', in: inS };
+  const pill = stepPill(w, s, settings);
+  const [a, b] = stepWatts(w, s, settings.ftp);
+  return {
+    pill: pill.textContent ?? '',
+    color: pill.style.background,
+    length: formatStepDuration(s.seconds),
+    watts: s.free ? '' : a === b ? `${Math.round(a)} W` : `${Math.round(a)}→${Math.round(b)} W`,
+    in: inS,
+  };
 }
 
 function blockProgress(w: Workout, t: number): BlockProgress | null {

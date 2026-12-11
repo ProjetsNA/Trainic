@@ -15,6 +15,16 @@ export interface ScreenState {
   line: string; // workout name, time left, target
   block: string; // current block and its time left
   progress: BlockProgress | null; // where you are in the current block
+  next: NextStep | null; // the step coming after this one (workouts only)
+}
+
+/** The next step, for the phone: its pill (target, zone colour), length, watts and when it starts. */
+export interface NextStep {
+  pill: string;
+  color: string;
+  length: string;
+  watts: string;
+  in: string;
 }
 
 /** Rep, target and countdown, plus one segment per step of the block (fill 0-1). */
@@ -127,6 +137,7 @@ export function runPhoneScreen(id: string, root: HTMLElement): void {
         <div><span data-hr>--</span><small>bpm</small></div>
         <div><span data-cad>--</span><small>rpm</small></div>
       </div>
+      <div class="phone-next" data-next hidden><span class="phone-next-label">Next</span><span class="pill" data-next-pill></span><b data-next-len></b><span class="phone-next-when" data-next-when></span></div>
       <div class="phone-time" data-time>0:00</div>
       <div class="phone-status" data-status>Looking for Trainic on your Mac…</div>
       <div class="pause-sign phone-pause" data-pause hidden><span></span><span></span></div>
@@ -168,6 +179,13 @@ export function runPhoneScreen(id: string, root: HTMLElement): void {
       renderProgress(q('[data-prog]'), d.progress);
       q('[data-line]').textContent = d.line;
       q('[data-block]').textContent = d.block;
+      q('[data-next]').hidden = !d.next;
+      if (d.next) {
+        q('[data-next-pill]').textContent = d.next.pill;
+        q('[data-next-pill]').style.background = d.next.color;
+        q('[data-next-len]').textContent = d.next.length;
+        q('[data-next-when]').textContent = [d.next.watts, `in ${d.next.in}`].filter(Boolean).join(' · ');
+      }
     });
     c.on('close', () => {
       q('[data-status]').textContent = 'Connection lost. Reconnecting…';

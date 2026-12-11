@@ -250,6 +250,10 @@ body.mini {
 .phone-row span { font-size: min(18vw, 12vh); font-weight: 700; line-height: 1; }
 .phone-row small, .phone-status { color: var(--muted); }
 .phone-time { text-align: center; font-size: 2.2rem; font-weight: 700; }
+.phone-next { display: flex; align-items: center; gap: 12px; background: var(--panel); border-radius: 18px; padding: 14px 18px; font-size: 1.25rem; }
+.phone-next-label, .phone-next-when { color: var(--muted); }
+.phone-next-when { margin-left: auto; white-space: nowrap; }
+.phone-next .pill { padding: 2px 10px; border-radius: 999px; color: #fff; font-weight: 700; font-size: 0.95rem; }
 .phone-status { text-align: center; min-height: 1.2em; }
 
 /* ---------- Home tiles ---------- */
