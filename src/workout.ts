@@ -211,7 +211,11 @@ export function stepColor(w: Workout, s: Step, settings: Settings): string {
 
 /** The intensity pill of a block: its target, or the first (hardest) step of a set. */
 function blockPill(w: Workout, b: Block, settings: Settings): HTMLElement {
-  const s = b.steps[0];
+  return stepPill(w, b.steps[0], settings);
+}
+
+/** A step's target as a coloured pill: "108%", "50→70%" or "free". */
+export function stepPill(w: Workout, s: Step, settings: Settings): HTMLElement {
   const pill = document.createElement('span');
   pill.className = 'pill';
   pill.style.background = stepColor(w, s, settings);

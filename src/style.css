@@ -339,7 +339,7 @@ kbd { min-width: 3.2em; text-align: center; padding: 2px 6px; border: 1px solid 
 .blocks li { padding: clamp(2px, 0.45vh, 5px) 8px; justify-content: flex-start; align-items: center; }
 .blocks li .block-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .blocks li .block-left { margin-left: auto; }
-.blocks .pill { flex: none; min-width: 4.6em; text-align: center; padding: 0 6px; border-radius: 999px; color: #0b0d10; font-weight: 700; font-size: 0.82em; line-height: 1.5; white-space: nowrap; }
+.blocks .pill, .hover-tip .pill { flex: none; min-width: 4.6em; text-align: center; padding: 0 6px; border-radius: 999px; color: #0b0d10; font-weight: 700; font-size: 0.82em; line-height: 1.5; white-space: nowrap; }
 .blocks li.current { border-left: none; }
 .plan #block-list { max-height: clamp(80px, 32vh, 320px); }
 .block-prog { width: min(520px, 40vw); margin-bottom: clamp(4px, 1vh, 12px); flex: none; }
@@ -375,3 +375,22 @@ kbd { min-width: 3.2em; text-align: center; padding: 2px 6px; border: 1px solid 
 #debrief-note { font: inherit; padding: 8px 10px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 10px; resize: none; }
 .debrief .recap-actions { justify-content: center; }
 .debrief .short-note { margin: 0; text-align: center; }
+
+/* ---------- Chart hover (design B: bars with a target tick) ---------- */
+
+.live-chart { position: relative; }
+.hover-band { position: absolute; background: rgba(255, 255, 255, 0.07); border-top: 2px solid rgba(255, 255, 255, 0.55); pointer-events: none; }
+.hover-cursor { position: absolute; width: 1px; background: rgba(255, 255, 255, 0.7); pointer-events: none; }
+.hover-tip {
+  position: absolute; z-index: 5; pointer-events: none; min-width: 220px; max-width: 300px;
+  background: rgba(21, 24, 29, 0.72); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 12px; padding: 12px 14px;
+  font-size: 13px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5); font-variant-numeric: tabular-nums;
+}
+.hover-tip .hd { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-weight: 600; font-size: 14px; }
+.hover-tip .mu { color: var(--muted); font-weight: 400; }
+.hover-tip .hrow { display: flex; justify-content: space-between; gap: 18px; padding: 2px 0; }
+.hover-tip .hrow > span:first-child { color: var(--muted); }
+.hover-tip .hbar { height: 8px; border-radius: 4px; background: #2a2f38; position: relative; margin: 3px 0 8px; }
+.hover-tip .hbar i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; }
+.hover-tip .hbar b { position: absolute; top: -3px; bottom: -3px; width: 2px; background: #fff; }
+.hover-tip .hnote { margin-top: 6px; color: #c9ced6; font-style: italic; }

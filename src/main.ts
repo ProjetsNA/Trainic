@@ -12,6 +12,7 @@ import { beep, primeAudio } from './beep';
 import { LIBRARY } from './library';
 import { onPhonePause, sendScreen, sharingWasOn, startSharing, type BlockProgress } from './remote';
 import { renderProgress } from './progress';
+import { attachChartHover, refreshChartHover } from './hover';
 import QRCode from 'qrcode';
 import { curvesFromLink, readWorkoutFile, workoutFromLink } from './import';
 import { calibrate, cancelCalibration, releaseControl, setResistance, setTargetPower } from './control';
@@ -486,7 +487,8 @@ function renderRide(): void {
   if (liveStatsAt !== seconds) {
     liveStats = computeStats(recorder.data.samples, settings);
     liveStatsAt = seconds;
-    $('live-chart').replaceChildren(renderChart(recorder.data.samples, settings, workout));
+    $('live-plot').replaceChildren(renderChart(recorder.data.samples, settings, workout));
+    refreshChartHover();
     beepForBlocks(seconds);
     if (workout) {
       const left = Math.max(0, totalSeconds(workout) - seconds);
@@ -866,9 +868,12 @@ setInterval(() => recorder && renderRide(), 500);
 // ---------- Start ----------
 
 if (simEnabled()) startSim(settings.ftp);
+
 else if (!ble.bluetoothAvailable()) $('bt-warning').hidden = false;
 else ble.reconnectRemembered();
 showHome();
+attachChartHover($('live-chart'), () =>
+  recorder ? { samples: recorder.data.samples, workout, laps: recorder.data.laps ?? [], settings } : null);
 
 // A new workout link opened in this same tab: reload to pick it up (never mid-ride).
 window.addEventListener('hashchange', () => {
