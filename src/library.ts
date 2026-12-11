@@ -85,6 +85,19 @@ export const LIBRARY: LibraryEntry[] = [
     },
   },
   {
+    about: 'Steps of 1 min, +6% each, until you can\'t hold it. Press Next to cool down. FTP = 75% of your best minute.',
+    workout: {
+      name: 'Ramp test',
+      unit: 'ftp',
+      test: 'ramp',
+      steps: [
+        s(5, 0.35, 0.5),
+        ...Array.from({ length: 21 }, (_, i) => s(1, Math.round((0.5 + i * 0.06) * 100) / 100)),
+        s(5, 0.5, 0.35),
+      ],
+    },
+  },
+  {
     about: 'Warm-up with 3 × 30 s getting harder (110, 125, 140%), then 5 min all out. Shows your best 5 min.',
     workout: {
       name: 'CP 5 min test',
@@ -102,19 +115,6 @@ export const LIBRARY: LibraryEntry[] = [
       steps: [
         s(10, 0.45, 0.7), sec(5, 1.3), sec(115, 0.55), sec(10, 1.6), sec(110, 0.55), sec(15, 1.9), sec(105, 0.55), s(5, 0.5),
         allOut(5), s(5, 0.5), allOut(30), s(8, 0.5), allOut(60), coolDown(),
-      ],
-    },
-  },
-  {
-    about: 'Steps of 1 min, +6% each, until you can\'t hold it. Press Next to cool down. FTP = 75% of your best minute.',
-    workout: {
-      name: 'Ramp test',
-      unit: 'ftp',
-      test: 'ramp',
-      steps: [
-        s(5, 0.35, 0.5),
-        ...Array.from({ length: 21 }, (_, i) => s(1, Math.round((0.5 + i * 0.06) * 100) / 100)),
-        s(5, 0.5, 0.35),
       ],
     },
   },
