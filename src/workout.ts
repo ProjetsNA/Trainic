@@ -13,6 +13,7 @@ export interface Workout {
   name: string;
   unit: 'ftp' | 'watts'; // 'ftp': fraction of FTP (1 = 100%); 'watts': absolute
   steps: Step[];
+  test?: 'ramp' | 'ftp20'; // FTP tests: a new FTP is suggested at the end
 }
 
 /** A step's targets in watts. */

@@ -3,12 +3,14 @@ import * as ble from './ble';
 import { getAverage, getReading } from './live';
 import { Recorder, clearDraft, loadDraft, type RideData } from './recorder';
 import { hrZone, loadSettings, parseZoneStarts, powerZone, saveSettings, POWER_ZONES } from './settings';
-import { computeStats, formatDuration, type RideStats } from './stats';
+import { bestAverage, computeStats, formatDuration, type RideStats } from './stats';
 import { renderChart, renderPowerCurve, powerCurve } from './chart';
 import { createGauge } from './gauge';
 import { openMini, closeMini, updateMini } from './mini';
-import { saveRide, downloadFit, loadBestCurve, loadYearCurve, mergeCurves, saveBestCurve, addCurveHistory } from './storage';
+import { listRides, saveRide, downloadFit, loadBestCurve, loadYearCurve, mergeCurves, saveBestCurve, addCurveHistory } from './storage';
 import { simEnabled, startSim } from './sim';
+import { beep, primeAudio } from './beep';
+import { LIBRARY } from './library';
 import { curvesFromLink, readWorkoutFile, workoutFromLink } from './import';
 import { releaseControl, setResistance, setTargetPower } from './control';
 import { DEMO_WORKOUT, backStep, skipStep, stepAt, targetAt, renderBlockList, totalSeconds, type Workout } from './workout';
@@ -62,6 +64,30 @@ function showHome(): void {
     ]);
   }
   renderDevices();
+  renderHistory();
+}
+
+// Past rides kept in this browser, newest first, each with its .fit.
+async function renderHistory(): Promise<void> {
+  const rides = await listRides().catch(() => []);
+  $('history').hidden = !rides.length;
+  $('history-list').replaceChildren(...rides.map((r) => {
+    const li = document.createElement('li');
+    const d = new Date(r.id);
+    const what = document.createElement('span');
+    what.className = 'what';
+    what.textContent = `${d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} · ${r.title ?? 'Ride'}`;
+    const nums = document.createElement('span');
+    nums.className = 'nums';
+    nums.textContent = `${formatDuration(r.seconds)}${r.avgPower !== null ? ` · ${Math.round(r.avgPower)} W` : ''}`;
+    const dl = document.createElement('button');
+    dl.className = 'ghost';
+    dl.textContent = '.fit';
+    dl.title = 'Download the .fit again';
+    dl.onclick = () => downloadFit(r);
+    li.append(what, nums, dl);
+    return li;
+  }));
 }
 
 function showBanner(text: string, actions: [string, () => void][] = []): void {
@@ -127,8 +153,32 @@ if (linked) {
   $('free-ride').classList.remove('primary');
   $('load-file').hidden = false;
 }
-$('workout').onclick = () => (demoWorkout ? startRide(DEMO_WORKOUT) : linked ? startRide(linked) : workoutInput.click());
-$('load-file').onclick = () => workoutInput.click();
+$('workout').onclick = () => (demoWorkout ? startRide(DEMO_WORKOUT) : linked ? startRide(linked) : openLibrary());
+$('load-file').onclick = () => openLibrary();
+
+// Workout library: the built-in sessions (FTP tests included), or a file from Nolio.
+function openLibrary(): void {
+  $('library-list').replaceChildren(...LIBRARY.map(({ workout: w, about }) => {
+    const b = document.createElement('button');
+    b.className = 'lib-item';
+    const title = document.createElement('b');
+    title.textContent = `${w.name} · ${Math.round(totalSeconds(w) / 60)} min`;
+    const small = document.createElement('small');
+    small.textContent = about;
+    b.append(title, small);
+    b.onclick = () => {
+      $<HTMLDialogElement>('library').close();
+      startRide(w);
+    };
+    return b;
+  }));
+  $<HTMLDialogElement>('library').showModal();
+}
+$('from-file').onclick = () => {
+  $<HTMLDialogElement>('library').close();
+  workoutInput.click();
+};
+$('library-close').onclick = () => $<HTMLDialogElement>('library').close();
 document.addEventListener('dragover', (e) => {
   if (!recorder) e.preventDefault();
 });
@@ -187,6 +237,20 @@ function driveTrainer(seconds: number): void {
   else setResistance(settings.resistance);
 }
 
+// Two beeps around each block change: a small one 3 s before, one on the change.
+let beepedAt = -1;
+function beepForBlocks(t: number): void {
+  if (!workout || t === beepedAt || t === 0) return;
+  beepedAt = t;
+  const at = stepAt(workout, t);
+  if (!at) {
+    if (t === totalSeconds(workout)) beep('now'); // the plan ends
+    return;
+  }
+  if (at.start === t) beep('now');
+  else if (at.start + workout.steps[at.index].seconds - t === 3) beep('soon');
+}
+
 function setIntensity(v: number): void {
   intensity = Math.min(1.5, Math.max(0.5, Math.round(v * 100) / 100));
   renderRide();
@@ -211,6 +275,9 @@ function startRide(plan: Workout | null): void {
   workout = plan && { ...plan, steps: plan.steps.map((st) => ({ ...st })) };
   ergOn = true;
   intensity = 1;
+  beepedAt = -1;
+  lastHr = null;
+  primeAudio();
   hideBanner();
   $('home').hidden = true;
   $('ride').hidden = false;
@@ -221,6 +288,7 @@ function startRide(plan: Workout | null): void {
   renderRide();
 }
 
+let lastHr: number | null = null;
 const n = (v: number | null) => (v === null ? '--' : String(Math.round(v)));
 
 let liveStats: RideStats | null = null;
@@ -239,10 +307,14 @@ function renderRide(): void {
     liveStats = computeStats(recorder.data.samples, settings);
     liveStatsAt = seconds;
     $('live-chart').replaceChildren(renderChart(recorder.data.samples, settings, workout));
+    beepForBlocks(seconds);
     if (workout) {
       const left = Math.max(0, totalSeconds(workout) - seconds);
       const target = targetWatts(seconds);
-      $('workout-line').textContent = `${workout.name} · ${formatDuration(left)} left${target !== null ? ` · target ${Math.round(target)} W` : ''}`;
+      // After the plan, the ride carries on as a free ride until you quit.
+      $('workout-line').textContent = left === 0
+        ? `${workout.name} · done · free ride`
+        : `${workout.name} · ${formatDuration(left)} left${target !== null ? ` · target ${Math.round(target)} W` : ''}`;
       $('block-list').replaceChildren(renderBlockList(workout, seconds));
     }
     $('plan').classList.toggle('empty', !workout);
@@ -258,7 +330,11 @@ function renderRide(): void {
 
   gauge.update(power, settings);
   $('time').textContent = formatDuration(seconds);
-  $('hr').textContent = n(hr);
+  // HR dropout: keep the last value, greyed out, until the strap is back.
+  if (hr !== null) lastHr = hr;
+  const hrShown = hr ?? lastHr;
+  $('hr').textContent = n(hrShown);
+  $('hr-box').classList.toggle('stale', hr === null && lastHr !== null);
   const hz = hr === null ? null : hrZone(hr, settings);
   $('hr-zone').textContent = hz ? `· Z${hz.n}` : '';
   $('cadence').textContent = n(cadence);
@@ -266,6 +342,7 @@ function renderRide(): void {
   $('hr-sub').textContent = has && st.avgHr !== null ? `avg ${n(st.avgHr)} · max ${n(st.maxHr)}` : '';
   $('cadence-sub').textContent = has && st.avgCadence !== null ? `avg ${n(st.avgCadence)} · max ${n(st.maxCadence)}` : '';
   $('hint').hidden = recorder.state !== 'waiting';
+  $('time-sub').textContent = has ? `${st.distanceKm.toFixed(1)} km · TSS ${n(st.tss)}` : '';
 
   const paused = recorder.state === 'paused' || recorder.state === 'autopaused';
   $('pause-sign').hidden = !paused;
@@ -360,8 +437,9 @@ const SHORT_RIDE_S = 300;
 function quit(save: boolean): void {
   if (!recorder) return;
   const data = recorder.end();
+  const plan = workout;
   endRide();
-  if (save) finishRide(data);
+  if (save) finishRide(data, plan);
 }
 
 $('finish').onclick = () => {
@@ -418,7 +496,7 @@ function endRide(): void {
   showHome();
 }
 
-async function finishRide(data: RideData): Promise<void> {
+async function finishRide(data: RideData, plan: Workout | null = null): Promise<void> {
   if (data.samples.length < 5) {
     clearDraft();
     showBanner('That ride was too short to save.');
@@ -433,13 +511,34 @@ async function finishRide(data: RideData): Promise<void> {
   const curve = powerCurve(data.samples);
   saveBestCurve(curve);
   addCurveHistory([{ date: new Date().toISOString().slice(0, 10), curve }]);
-  const ride = { id: start.toISOString(), name, fit, seconds: stats.seconds, avgPower: stats.avgPower, uploaded: false };
+  const ride = { id: start.toISOString(), name, title: plan?.name ?? (data.samples.length ? 'Free ride' : 'Ride'), fit, seconds: stats.seconds, avgPower: stats.avgPower, uploaded: false };
   await saveRide(ride).catch((err) => console.warn('Could not keep the ride in the browser', err));
   clearDraft();
   downloadFit(ride);
+  renderHistory();
+  const ftp = plan?.test ? ftpFromTest(plan.test, data) : null;
+  if (ftp) {
+    showBanner(`Test done: your FTP is about ${ftp} W (now ${settings.ftp} W).`, [
+      [`Use ${ftp} W`, () => {
+        settings = { ...settings, ftp };
+        saveSettings(settings);
+        $('ftp-label').textContent = String(ftp);
+        hideBanner();
+      }],
+      ['Download .fit again', () => downloadFit(ride)],
+    ]);
+    return;
+  }
   showBanner(`Ride saved: ${formatDuration(stats.seconds)}, ${Math.round(stats.avgPower ?? 0)} W average.`, [
     ['Download again', () => downloadFit(ride)],
   ]);
+}
+
+/** Ramp test: 75% of the best minute. 20 min test: 95% of the best 20 minutes. */
+function ftpFromTest(test: 'ramp' | 'ftp20', data: RideData): number | null {
+  const power = data.samples.map((x) => x.power ?? 0);
+  const best = bestAverage(power, test === 'ramp' ? 60 : 1200);
+  return best ? Math.round(best * (test === 'ramp' ? 0.75 : 0.95)) : null;
 }
 
 // Keep the numbers moving even between sensor updates.

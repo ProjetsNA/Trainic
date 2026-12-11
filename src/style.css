@@ -101,11 +101,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 .recap {
   position: fixed; inset: 0; z-index: 10; background: rgba(5, 6, 8, 0.82); backdrop-filter: blur(6px);
-  display: flex; align-items: center; justify-content: center; padding: 20px;
+  display: flex; align-items: flex-start; justify-content: center; padding: 20px; overflow-y: auto;
 }
 .recap-card {
   background: var(--panel); border: 1px solid var(--line); border-radius: 18px;
-  padding: 28px 32px; width: min(720px, 100%); display: flex; flex-direction: column; align-items: center;
+  padding: 28px 32px; width: min(720px, 100%); margin: auto 0; display: flex; flex-direction: column; align-items: center;
 }
 .recap-card h2 { margin: 0 0 20px; font-weight: 600; color: var(--muted); }
 .recap-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px 24px; width: 100%; }
@@ -157,8 +157,8 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
 .cp-svg { width: 100%; height: auto; display: block; background: var(--bg); border-radius: 8px; cursor: crosshair; }
 .cp-grid { stroke: var(--line); stroke-width: 1; }
 .cp-tick { fill: var(--muted); font-size: 14px; }
-.cp-best { fill: none; stroke: var(--muted); stroke-width: 2; stroke-dasharray: 6 5; }
-.cp-year { fill: none; stroke: var(--muted); stroke-width: 2; opacity: 0.55; }
+.cp-best { fill: none; stroke: #a855f7; stroke-width: 2; }
+.cp-year { fill: none; stroke: #14b8a6; stroke-width: 2; }
 .cp-ride { fill: none; stroke: var(--accent); stroke-width: 3; }
 .cp-cursor { stroke: var(--text); stroke-width: 1.5; }
 .cp-tip {
@@ -166,8 +166,8 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
   pointer-events: none; font-size: 0.8rem;
 }
 .cp-tip span { padding: 2px 8px; border-radius: 6px; font-weight: 700; white-space: nowrap; }
-.cp-tip-best { background: var(--line); color: var(--text); }
-.cp-tip-year { background: transparent; color: var(--muted); border: 1px solid var(--line); }
+.cp-tip-best { background: #a855f7; color: #fff; }
+.cp-tip-year { background: #14b8a6; color: #fff; }
 .cp-tip-ride { background: var(--accent); }
 .plan { justify-self: start; width: min(380px, 30vw); }
 .plan #block-list { max-height: 24vh; overflow-y: auto; }
@@ -215,3 +215,18 @@ body.mini {
 .erg-row #intensity { min-width: 3.2em; text-align: center; font-variant-numeric: tabular-nums; }
 .erg-row #erg-toggle.on { color: var(--accent); border-color: var(--accent); }
 .settings-form input[type=range] { padding: 0; accent-color: var(--accent); }
+
+/* ---------- Workout library and past rides ---------- */
+.library { display: flex; flex-direction: column; gap: 8px; min-width: min(520px, 80vw); }
+.library h2 { margin: 0 0 6px; }
+.lib-item { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; width: 100%; padding: 10px 14px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }
+.lib-item:hover { border-color: var(--accent); }
+.lib-item small { color: var(--muted); }
+#library-list { display: flex; flex-direction: column; gap: 8px; }
+.history { margin: 28px auto 0; width: min(640px, 100%); }
+.history h2 { font-size: 0.9rem; color: var(--muted); font-weight: 600; margin: 0 0 8px; }
+.history ol { list-style: none; margin: 0; padding: 0; max-height: 40vh; overflow: auto; }
+.history li { display: flex; gap: 12px; align-items: center; padding: 8px 4px; border-bottom: 1px solid var(--line); }
+.history li .what { flex: 1; }
+.history li .nums { color: var(--muted); }
+.metric.stale .value { color: var(--muted); opacity: 0.45; }

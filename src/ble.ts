@@ -93,15 +93,17 @@ async function connect(kind: Kind, device: BluetoothDevice): Promise<void> {
   notifyStatus();
 }
 
-// Keep trying for a while when a device drops mid-ride.
+// Keep trying when a device drops mid-ride: quickly at first, then every 30 s,
+// until it is back or another device is picked.
 async function onDisconnect(kind: Kind, device: BluetoothDevice): Promise<void> {
   const slot = slots[kind];
   if (slot.device !== device) return;
   if (kind === 'trainer') detachControl();
   slot.status = 'off';
   notifyStatus();
-  for (const wait of [1, 2, 4, 8, 15, 30]) {
-    await new Promise((r) => setTimeout(r, wait * 1000));
+  const waits = [1, 2, 4, 8, 15];
+  for (let i = 0; ; i++) {
+    await new Promise((r) => setTimeout(r, (waits[i] ?? 30) * 1000));
     if (slot.device !== device || (slot.status as Status) === 'on') return;
     try {
       await connect(kind, device);

@@ -4,6 +4,7 @@
 export interface SavedRide {
   id: string; // start time, ISO
   name: string;
+  title?: string; // workout name, or Free ride
   fit: Uint8Array;
   seconds: number;
   avgPower: number | null;
@@ -30,6 +31,17 @@ export async function saveRide(ride: SavedRide): Promise<void> {
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
+}
+
+/** All saved rides, newest first. */
+export async function listRides(): Promise<SavedRide[]> {
+  const db = await open();
+  const all = await new Promise<SavedRide[]>((resolve, reject) => {
+    const req = db.transaction(STORE).objectStore(STORE).getAll();
+    req.onsuccess = () => resolve(req.result as SavedRide[]);
+    req.onerror = () => reject(req.error);
+  });
+  return all.sort((a, b) => (a.id < b.id ? 1 : -1));
 }
 
 export function downloadFit(ride: Pick<SavedRide, 'name' | 'fit'>): void {

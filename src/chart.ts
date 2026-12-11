@@ -136,7 +136,7 @@ export function formatCurveTime(sec: number): string {
 
 const TICKS = [1, 5, 15, 30, 60, 300, 600, 1200, 1800, 3600, 7200, 10800, 14400];
 
-/** This ride's curve over your all-time best (dashed) and last 365 days (faint), log time axis, hover for values. */
+/** This ride's curve over your all-time PR (purple) and last 365 days (teal), log time axis, hover for values. */
 export function renderPowerCurve(ride: Curve, best: Curve | null, year: Curve | null = null): HTMLElement {
   const wrap = document.createElement('div');
   wrap.className = 'cp';

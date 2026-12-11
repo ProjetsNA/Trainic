@@ -18,10 +18,14 @@
       <div id="banner" class="banner" hidden></div>
       <div class="choices">
         <button id="free-ride" class="choice primary">Free ride</button>
-        <button id="workout" class="choice">Workout<small>Pick or drop the .zwo exported from Nolio</small></button>
+        <button id="workout" class="choice">Workout<small>Tests, the library, or a .zwo from Nolio</small></button>
         <input id="workout-file" type="file" accept=".zwo,.erg,.mrc" hidden />
       </div>
-      <button id="load-file" class="link" hidden>Load another workout file</button>
+      <button id="load-file" class="link" hidden>Other workouts</button>
+      <section id="history" class="history" hidden>
+        <h2>Past rides</h2>
+        <ol id="history-list"></ol>
+      </section>
     </section>
 
     <!-- Ride screen: the big gauge and the numbers around it. -->
@@ -43,6 +47,7 @@
         <div class="time-col">
           <div class="time" id="time">0:00</div>
           <p id="hint" class="hint">Start pedaling to begin</p>
+          <p id="time-sub" class="hint"></p>
         </div>
         <div class="devices" data-devices></div>
       </header>
@@ -101,6 +106,15 @@
         </div>
       </div>
     </section>
+
+    <dialog id="library">
+      <div class="library">
+        <h2>Workouts</h2>
+        <button id="from-file" class="lib-item"><b>From a file</b><small>Pick or drop the .zwo exported from Nolio</small></button>
+        <div id="library-list"></div>
+        <div class="recap-actions"><button id="library-close" class="choice">Close</button></div>
+      </div>
+    </dialog>
 
     <dialog id="settings">
       <form method="dialog" class="settings-form">
