@@ -77,6 +77,7 @@
           <div class="block-prog" id="block-prog" hidden>
             <div class="bp-info"><span id="bp-rep"></span><span id="bp-target"></span><span class="bp-left" id="bp-left"></span></div>
             <div class="bp-segs" id="bp-segs"></div>
+            <div class="bp-note" id="bp-note" hidden></div>
           </div>
           <div id="gauge-slot"></div>
           <span class="sub" id="power-sub"></span>
@@ -111,11 +112,25 @@
             <button id="resume" class="choice primary">Back to ride</button>
             <button id="finish" class="choice">Quit and save</button>
           </div>
-          <div class="recap-actions" id="short-actions" hidden>
-            <span class="short-note" id="short-note"></span>
-            <button id="discard" class="choice">Discard</button>
-            <button id="save-anyway" class="choice">Save anyway</button>
-            <button id="short-back" class="ghost">Back</button>
+          <!-- Debrief at Quit, like Nolio's: all optional. -->
+          <div class="debrief" id="debrief" hidden>
+            <p class="short-note" id="short-note" hidden></p>
+            <div class="db-label">How did it feel?</div>
+            <div class="feel-row" id="feel-row">
+              <button type="button" data-feel="100"><span>😄</span>Great</button>
+              <button type="button" data-feel="75"><span>🙂</span>Good</button>
+              <button type="button" data-feel="50"><span>😐</span>OK</button>
+              <button type="button" data-feel="25"><span>🙁</span>Bad</button>
+              <button type="button" data-feel="0"><span>😫</span>Awful</button>
+            </div>
+            <div class="db-label">Effort <small>1 very easy · 10 max</small></div>
+            <div class="rpe-row" id="rpe-row"></div>
+            <textarea id="debrief-note" rows="2" placeholder="Note (optional)"></textarea>
+            <div class="recap-actions">
+              <button id="save-ride" class="choice primary">Save ride</button>
+              <button id="discard" class="choice" hidden>Discard</button>
+              <button id="short-back" class="ghost">Back</button>
+            </div>
           </div>
           <div class="pause-options">
             <div class="devices" data-devices></div>

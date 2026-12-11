@@ -9,6 +9,8 @@ export interface Step {
   to?: number; // target at the end, for ramps; same as `from` when missing
   free?: boolean; // no target (free ride); from/to are 0
   part?: Step; // the done part of a step cut short by Next or Back: the full step
+  cadence?: [number, number]; // prescribed cadence range in rpm (same twice for one value)
+  notes?: { at: number; text: string }[]; // coach notes, seconds into the step
 }
 
 export interface Workout {

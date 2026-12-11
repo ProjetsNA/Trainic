@@ -7,6 +7,9 @@ export function renderProgress(root: HTMLElement, p: BlockProgress | null): void
   root.querySelector('#bp-rep, [data-bp-rep]')!.innerHTML = p.rep;
   root.querySelector('#bp-target, [data-bp-target]')!.innerHTML = p.target;
   root.querySelector('#bp-left, [data-bp-left]')!.textContent = p.left;
+  const note = root.querySelector<HTMLElement>('#bp-note, [data-bp-note]')!;
+  note.textContent = p.note;
+  note.hidden = !p.note;
   const segs = root.querySelector('#bp-segs, [data-bp-segs]')!;
   if (segs.children.length !== p.segs.length) {
     segs.replaceChildren(...p.segs.map(() => {

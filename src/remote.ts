@@ -22,6 +22,7 @@ export interface BlockProgress {
   rep: string; // HTML, e.g. "Rep <b>2/3</b>", empty for a single block
   target: string; // HTML: current target in W and % (with where a ramp ends)
   left: string; // countdown of the step under way
+  note: string; // coach note for this moment, or empty
   segs: { flex: number; color: string; fill: number }[];
 }
 
@@ -119,6 +120,7 @@ export function runPhoneScreen(id: string, root: HTMLElement): void {
       <div class="block-prog phone-prog" data-prog hidden>
         <div class="bp-info"><span data-bp-rep></span><span data-bp-target></span><span class="bp-left" data-bp-left></span></div>
         <div class="bp-segs" data-bp-segs></div>
+        <div class="bp-note" data-bp-note hidden></div>
       </div>
       <div class="phone-power" data-power-tile><span data-power>--</span></div>
       <div class="phone-row">

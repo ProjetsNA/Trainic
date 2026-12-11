@@ -6,7 +6,7 @@ import { bestAverage, computeStats, formatDuration, plannedTss, type RideStats }
 import { renderChart, renderPowerCurve, renderWorkoutProfile, powerCurve } from './chart';
 import { createGauge, createHrGauge } from './gauge';
 import { openMini, closeMini, updateMini } from './mini';
-import { listRides, saveRide, downloadFit, loadBestCurve, loadYearCurve, mergeCurves, saveBestCurve, addCurveHistory } from './storage';
+import { type Debrief, listRides, saveRide, downloadFit, loadBestCurve, loadYearCurve, mergeCurves, saveBestCurve, addCurveHistory } from './storage';
 import { simEnabled, startSim } from './sim';
 import { beep, primeAudio } from './beep';
 import { LIBRARY } from './library';
@@ -102,7 +102,9 @@ async function renderHistory(): Promise<void> {
     what.textContent = `${d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} · ${r.title ?? 'Ride'}`;
     const nums = document.createElement('span');
     nums.className = 'nums';
-    nums.textContent = `${formatDuration(r.seconds)}${r.avgPower !== null ? ` · ${Math.round(r.avgPower)} W` : ''}`;
+    const face = r.debrief?.feel != null ? ['😫', '🙁', '😐', '🙂', '😄'][Math.round(r.debrief.feel / 25)] : '';
+    nums.textContent = `${formatDuration(r.seconds)}${r.avgPower !== null ? ` · ${Math.round(r.avgPower)} W` : ''}${r.debrief?.rpe ? ` · RPE ${r.debrief.rpe}` : ''}${face ? ` ${face}` : ''}`;
+    if (r.debrief?.note) nums.title = r.debrief.note;
     const dl = document.createElement('button');
     dl.className = 'ghost';
     dl.textContent = '.fit';
@@ -584,10 +586,18 @@ function blockProgress(w: Workout, t: number): BlockProgress | null {
     target = `<b>${Math.round(now)} W</b> · ${Math.round((now / settings.ftp) * 100)}%`;
     if (b !== a) target += ` <span class="bp-ramp">${b > a ? '↗' : '↘'} ${Math.round(b * intensity)} W</span>`;
   }
+  if (step.cadence) {
+    const [lo, hi] = step.cadence;
+    target += ` · <b>${lo === hi ? lo : `${lo}–${hi}`}</b> rpm`;
+  }
+  // A coach note shows for 20 s from its time in the step.
+  const into = t - stepStart;
+  const note = [...(step.notes ?? [])].reverse().find((n) => n.at <= into && into - n.at < 20)?.text ?? '';
   return {
     rep: block.reps > 1 ? `Rep <b>${rep}/${block.reps}</b>` : '',
     target,
     left: formatDuration(Math.max(0, stepStart + step.seconds - t)),
+    note,
     segs,
   };
 }
@@ -622,7 +632,8 @@ function renderRecap(): void {
   recapAt = liveStatsAt;
   const s = computeStats(recorder.data.samples, settings);
   $('recap-title').textContent =
-    recorder.state === 'autopaused' ? 'Paused · pedal to continue'
+    !$('debrief').hidden ? 'Debrief'
+    : recorder.state === 'autopaused' ? 'Paused · pedal to continue'
     : recorder.state === 'paused' ? 'Paused · space bar to continue'
     : 'Recording';
   const cells: [string, string][] = [
@@ -666,9 +677,42 @@ function cell(label: string, value: string): HTMLElement {
   return d;
 }
 
+// ---------- Debrief at Quit: feeling, effort (1-10), note. All optional. ----------
+
+let feel: number | null = null;
+let rpe: number | null = null;
+for (let i = 1; i <= 10; i++) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = String(i);
+  b.dataset.rpe = String(i);
+  $('rpe-row').append(b);
+}
+function markDebrief(): void {
+  for (const b of $('feel-row').querySelectorAll<HTMLElement>('button')) b.classList.toggle('on', Number(b.dataset.feel) === feel);
+  for (const b of $('rpe-row').querySelectorAll<HTMLElement>('button')) b.classList.toggle('on', Number(b.dataset.rpe) === rpe);
+}
+$('feel-row').onclick = (e) => {
+  const v = (e.target as HTMLElement).closest<HTMLElement>('[data-feel]')?.dataset.feel;
+  if (v !== undefined) feel = feel === Number(v) ? null : Number(v);
+  markDebrief();
+};
+$('rpe-row').onclick = (e) => {
+  const v = (e.target as HTMLElement).closest<HTMLElement>('[data-rpe]')?.dataset.rpe;
+  if (v !== undefined) rpe = rpe === Number(v) ? null : Number(v);
+  markDebrief();
+};
+
 function showShortPrompt(show: boolean): void {
   $('pause-actions').hidden = show;
-  $('short-actions').hidden = !show;
+  $('debrief').hidden = !show;
+  $('recap').classList.toggle('debriefing', show);
+  if (show) {
+    feel = rpe = null;
+    $<HTMLTextAreaElement>('debrief-note').value = '';
+    markDebrief();
+  }
+  renderRecap();
 }
 
 function togglePause(): void {
@@ -690,26 +734,30 @@ const SHORT_RIDE_S = 300;
 
 function quit(save: boolean): void {
   if (!recorder) return;
+  const note = $<HTMLTextAreaElement>('debrief-note').value.trim();
+  const debrief: Debrief = { feel, rpe, note: note || null };
   const data = recorder.end();
   const plan = workout ?? freePlan;
   endRide();
-  if (save) finishRide(data, plan);
+  if (save) finishRide(data, plan, debrief);
 }
 
+// Quit: the debrief first (skip it by just saving), with Discard for a short ride.
 $('finish').onclick = () => {
   if (!recorder) return;
-  if (recorder.movingSeconds < SHORT_RIDE_S) {
-    $('short-note').textContent = `Short ride (${formatDuration(recorder.movingSeconds)}). Discard it?`;
-    showShortPrompt(true);
-  } else quit(true);
+  const short = recorder.movingSeconds < SHORT_RIDE_S;
+  $('short-note').textContent = `Short ride (${formatDuration(recorder.movingSeconds)}). Save it or discard it?`;
+  $('short-note').hidden = !short;
+  $('discard').hidden = !short;
+  showShortPrompt(true);
 };
 $('discard').onclick = () => quit(false);
-$('save-anyway').onclick = () => quit(true);
+$('save-ride').onclick = () => quit(true);
 $('short-back').onclick = () => showShortPrompt(false);
 
 // Keyboard shortcuts on the ride screen; each one can be turned off in settings.
 document.addEventListener('keydown', (e) => {
-  if (!recorder || document.querySelector('dialog[open]') || e.target instanceof HTMLInputElement) return;
+  if (!recorder || document.querySelector('dialog[open]') || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
   if (e.metaKey || e.ctrlKey || e.altKey) return; // leave Cmd+F and friends to the browser
   const on = (id: ShortcutId) => shortcutOn(settings, id);
   const act = (fn: () => void) => {
@@ -760,7 +808,7 @@ function endRide(): void {
   showHome();
 }
 
-async function finishRide(data: RideData, plan: Workout | null = null): Promise<void> {
+async function finishRide(data: RideData, plan: Workout | null = null, debrief?: Debrief): Promise<void> {
   if (data.samples.length < 5) {
     clearDraft();
     showBanner('That ride was too short to save.');
@@ -771,11 +819,11 @@ async function finishRide(data: RideData, plan: Workout | null = null): Promise<
   const start = new Date(data.samples[0].ts);
   const pad = (x: number) => String(x).padStart(2, '0');
   const name = `Trainic ${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())} ${pad(start.getHours())}h${pad(start.getMinutes())}`;
-  const fit = buildFit(data, stats, settings);
+  const fit = buildFit(data, stats, settings, debrief);
   const curve = powerCurve(data.samples);
   saveBestCurve(curve);
   addCurveHistory([{ date: new Date().toISOString().slice(0, 10), curve }]);
-  const ride = { id: start.toISOString(), name, title: plan?.name ?? (data.samples.length ? 'Free ride' : 'Ride'), fit, seconds: stats.seconds, avgPower: stats.avgPower, uploaded: false };
+  const ride = { id: start.toISOString(), name, title: plan?.name ?? (data.samples.length ? 'Free ride' : 'Ride'), fit, seconds: stats.seconds, avgPower: stats.avgPower, uploaded: false, debrief };
   await saveRide(ride).catch((err) => console.warn('Could not keep the ride in the browser', err));
   clearDraft();
   downloadFit(ride);

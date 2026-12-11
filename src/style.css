@@ -356,3 +356,22 @@ kbd { min-width: 3.2em; text-align: center; padding: 2px 6px; border: 1px solid 
 .phone-prog { width: 100%; margin: 0; }
 .phone-prog .bp-info { font-size: 1rem; }
 .phone-prog .bp-segs { height: 30px; }
+
+.bp-note { margin-top: clamp(4px, 0.8vh, 8px); padding: 5px 10px; border-radius: 8px; background: var(--panel); border-left: 3px solid var(--accent); font-size: clamp(0.9rem, 2vh, 1.15rem); }
+
+/* ---------- Debrief at Quit ---------- */
+.recap.debriefing .recap-cols { display: none; }
+.debrief { width: min(620px, 100%); display: flex; flex-direction: column; gap: clamp(6px, 1.2vh, 12px); }
+.db-label { color: var(--muted); font-weight: 600; }
+.db-label small { font-weight: 400; margin-left: 6px; }
+.feel-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.feel-row button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; color: var(--muted); }
+.feel-row button span { font-size: clamp(1.4rem, 4vh, 2rem); filter: grayscale(1); opacity: 0.6; }
+.feel-row button.on { border-color: #eab308; color: var(--text); }
+.feel-row button.on span { filter: none; opacity: 1; }
+.rpe-row { display: grid; grid-template-columns: repeat(10, 1fr); gap: 6px; }
+.rpe-row button { padding: 8px 0; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; color: var(--muted); font-weight: 700; }
+.rpe-row button.on { background: #f59e0b; border-color: #f59e0b; color: #0b0d10; }
+#debrief-note { font: inherit; padding: 8px 10px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 10px; resize: none; }
+.debrief .recap-actions { justify-content: center; }
+.debrief .short-note { margin: 0; text-align: center; }
