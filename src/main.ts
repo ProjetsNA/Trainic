@@ -7,9 +7,9 @@ import { computeStats, formatDuration, type RideStats } from './stats';
 import { renderChart, renderPowerCurve, powerCurve } from './chart';
 import { createGauge } from './gauge';
 import { openMini, closeMini, updateMini } from './mini';
-import { saveRide, downloadFit, loadBestCurve, mergeCurves, saveBestCurve } from './storage';
+import { saveRide, downloadFit, loadBestCurve, loadYearCurve, mergeCurves, saveBestCurve, addCurveHistory } from './storage';
 import { simEnabled, startSim } from './sim';
-import { readWorkoutFile, workoutFromLink } from './import';
+import { curvesFromLink, readWorkoutFile, workoutFromLink } from './import';
 import { releaseControl, setResistance, setTargetPower } from './control';
 import { DEMO_WORKOUT, backStep, skipStep, stepAt, targetAt, renderBlockList, totalSeconds, type Workout } from './workout';
 
@@ -99,6 +99,19 @@ workoutInput.onchange = () => {
   startFromFile(workoutInput.files?.[0]);
   workoutInput.value = '';
 };
+// Best power curves in the link (#pb=...&py=..., from Nolio) become the baselines
+// of the menu's power curve. They are kept, so they leave the link once read.
+const linkedCurves = curvesFromLink(location.hash);
+if (linkedCurves.best || linkedCurves.dated.length) {
+  if (linkedCurves.best) saveBestCurve(linkedCurves.best);
+  addCurveHistory(linkedCurves.dated);
+  for (const d of linkedCurves.dated) saveBestCurve(d.curve); // the all-time best covers them too
+  const rest = new URLSearchParams(location.hash.slice(1));
+  rest.delete('pb');
+  rest.delete('py');
+  history.replaceState(null, '', location.pathname + location.search + (rest.size ? `#${rest}` : ''));
+  showBanner('Best power curves loaded from Nolio.');
+}
 // A workout in the link (#w=...) becomes today's workout: one click to start.
 let linked: Workout | null = null;
 try {
@@ -295,7 +308,7 @@ function renderRecap(): void {
   // Leave the curve alone while the pointer is reading it.
   if (!$('chart').matches(':hover')) {
     const ride = powerCurve(recorder.data.samples);
-    $('chart').replaceChildren(renderPowerCurve(ride, mergeCurves(loadBestCurve(), ride)));
+    $('chart').replaceChildren(renderPowerCurve(ride, mergeCurves(loadBestCurve(), ride), mergeCurves(loadYearCurve(), ride)));
   }
   $('pause-blocks').hidden = !workout;
   if (workout) $('pause-blocks').replaceChildren(renderBlockList(workout, recorder.movingSeconds));
@@ -417,7 +430,9 @@ async function finishRide(data: RideData): Promise<void> {
   const pad = (x: number) => String(x).padStart(2, '0');
   const name = `Trainic ${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())} ${pad(start.getHours())}h${pad(start.getMinutes())}`;
   const fit = buildFit(data, stats, settings);
-  saveBestCurve(powerCurve(data.samples));
+  const curve = powerCurve(data.samples);
+  saveBestCurve(curve);
+  addCurveHistory([{ date: new Date().toISOString().slice(0, 10), curve }]);
   const ride = { id: start.toISOString(), name, fit, seconds: stats.seconds, avgPower: stats.avgPower, uploaded: false };
   await saveRide(ride).catch((err) => console.warn('Could not keep the ride in the browser', err));
   clearDraft();
@@ -439,5 +454,5 @@ showHome();
 
 // A new workout link opened in this same tab: reload to pick it up (never mid-ride).
 window.addEventListener('hashchange', () => {
-  if (!recorder && location.hash.includes('w=')) location.reload();
+  if (!recorder && /(^#|&)(w|pb|py)=/.test(location.hash)) location.reload();
 });

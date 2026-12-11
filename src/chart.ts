@@ -136,8 +136,8 @@ export function formatCurveTime(sec: number): string {
 
 const TICKS = [1, 5, 15, 30, 60, 300, 600, 1200, 1800, 3600, 7200, 10800, 14400];
 
-/** This ride's curve (orange) over your all-time best (grey), log time axis, hover for values. */
-export function renderPowerCurve(ride: Curve, best: Curve | null): HTMLElement {
+/** This ride's curve over your all-time best (dashed) and last 365 days (faint), log time axis, hover for values. */
+export function renderPowerCurve(ride: Curve, best: Curve | null, year: Curve | null = null): HTMLElement {
   const wrap = document.createElement('div');
   wrap.className = 'cp';
   const CW = 1000;
@@ -173,6 +173,7 @@ export function renderPowerCurve(ride: Curve, best: Curve | null): HTMLElement {
     if (pts.length > 1) svg.append(svgEl('polyline', { points: pts.join(' '), class: cls }));
   };
   if (best) line(best, 'cp-best');
+  if (year) line(year, 'cp-year');
   line(ride, 'cp-ride');
 
   const cursor = svgEl('line', { x1: 0, x2: 0, y1: 0, y2: CH - PAD_B, class: 'cp-cursor' });
@@ -190,7 +191,9 @@ export function renderPowerCurve(ride: Curve, best: Curve | null): HTMLElement {
     const head = document.createElement('b');
     head.textContent = formatCurveTime(d);
     tip.append(head);
-    if (b !== undefined) tip.append(Object.assign(document.createElement('span'), { className: 'cp-tip-best', textContent: `best ${Math.round(b)} W` }));
+    const yv = year?.[d];
+    if (b !== undefined) tip.append(Object.assign(document.createElement('span'), { className: 'cp-tip-best', textContent: `PR ${Math.round(b)} W` }));
+    if (yv !== undefined) tip.append(Object.assign(document.createElement('span'), { className: 'cp-tip-year', textContent: `365 days ${Math.round(yv)} W` }));
     if (r !== undefined) tip.append(Object.assign(document.createElement('span'), { className: 'cp-tip-ride', textContent: `this ride ${Math.round(r)} W` }));
     tip.style.left = `${(lx(d) / CW) * 100}%`;
   };

@@ -62,3 +62,27 @@ export function mergeCurves(a: Record<number, number> | null, b: Record<number, 
 export function saveBestCurve(curve: Record<number, number>): void {
   localStorage.setItem(BEST_KEY, JSON.stringify(mergeCurves(loadBestCurve(), curve)));
 }
+
+// Last 365 days: each ride's curve with its date (Nolio's come as one per month).
+const HISTORY_KEY = 'trainic.curveHistory';
+type Dated = { date: string; curve: Record<number, number> };
+
+const yearAgo = () => new Date(Date.now() - 365 * 86400e3).toISOString().slice(0, 10);
+
+function loadHistory(): Dated[] {
+  try {
+    return JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '[]');
+  } catch {
+    return [];
+  }
+}
+
+export function addCurveHistory(entries: Dated[]): void {
+  const keep = [...loadHistory(), ...entries].filter((e) => e.date >= yearAgo());
+  localStorage.setItem(HISTORY_KEY, JSON.stringify(keep));
+}
+
+export function loadYearCurve(): Record<number, number> | null {
+  const recent = loadHistory().filter((e) => e.date >= yearAgo());
+  return recent.length ? recent.reduce<Record<number, number>>((a, e) => mergeCurves(a, e.curve), {}) : null;
+}
