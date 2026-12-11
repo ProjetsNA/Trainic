@@ -383,7 +383,7 @@ kbd { min-width: 3.2em; text-align: center; padding: 2px 6px; border: 1px solid 
 .hover-cursor { position: absolute; width: 1px; background: rgba(255, 255, 255, 0.7); pointer-events: none; }
 .hover-tip {
   position: absolute; z-index: 5; pointer-events: none; min-width: 220px; max-width: 300px;
-  background: rgba(21, 24, 29, 0.72); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 12px; padding: 12px 14px;
+  background: rgba(21, 24, 29, 0.9); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 12px; padding: 12px 14px;
   font-size: 13px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5); font-variant-numeric: tabular-nums;
 }
 .hover-tip .hd { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-weight: 600; font-size: 14px; }
