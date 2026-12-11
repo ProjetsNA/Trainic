@@ -137,7 +137,29 @@ export function formatCurveTime(sec: number): string {
 const TICKS = [1, 5, 15, 30, 60, 300, 600, 1200, 1800, 3600, 7200, 10800, 14400];
 
 /** This ride's curve over your all-time PR (purple) and last 365 days (teal), log time axis, hover for values. */
-export function renderPowerCurve(ride: Curve, best: Curve | null, year: Curve | null = null): HTMLElement {
+/** Durations where this ride beat the all-time PR (pr) or the last 365 days (year), with the gain in W. */
+export function curveRecords(ride: Curve, before: { best: Curve | null; year: Curve | null }) {
+  const pr = new Map<number, number>();
+  const year = new Map<number, number>();
+  // No history yet (first ride): everything would be a record, so mark nothing.
+  if (!before.best || !Object.keys(before.best).length) return { pr, year };
+  for (const d of CURVE_DURATIONS) {
+    const r = ride[d];
+    if (r === undefined) continue;
+    const b = before.best[d];
+    const y = before.year?.[d];
+    if (b !== undefined && Math.round(r) > Math.round(b)) pr.set(d, r - b);
+    else if (y !== undefined && Math.round(r) > Math.round(y)) year.set(d, r - y);
+  }
+  return { pr, year };
+}
+
+export function renderPowerCurve(
+  ride: Curve,
+  best: Curve | null,
+  year: Curve | null = null,
+  records: ReturnType<typeof curveRecords> | null = null,
+): HTMLElement {
   const wrap = document.createElement('div');
   wrap.className = 'cp';
   const CW = 1000;
@@ -175,6 +197,10 @@ export function renderPowerCurve(ride: Curve, best: Curve | null, year: Curve | 
   if (best) line(best, 'cp-best');
   if (year) line(year, 'cp-year');
   line(ride, 'cp-ride');
+  // New records: a purple dot for an all-time PR, a teal one for a 365-day best.
+  for (const [map, cls] of [[records?.pr, 'cp-dot-pr'], [records?.year, 'cp-dot-year']] as const) {
+    for (const d of map?.keys() ?? []) svg.append(svgEl('circle', { cx: lx(d), cy: y(ride[d]), r: 7, class: cls }));
+  }
 
   const cursor = svgEl('line', { x1: 0, x2: 0, y1: 0, y2: CH - PAD_B, class: 'cp-cursor' });
   svg.append(cursor);
@@ -191,6 +217,10 @@ export function renderPowerCurve(ride: Curve, best: Curve | null, year: Curve | 
     const head = document.createElement('b');
     head.textContent = formatCurveTime(d);
     tip.append(head);
+    const gainPr = records?.pr.get(d);
+    const gainYear = records?.year.get(d);
+    if (gainPr !== undefined) tip.append(Object.assign(document.createElement('span'), { className: 'cp-tip-new', textContent: `🏆 New PR +${Math.round(gainPr)} W` }));
+    else if (gainYear !== undefined) tip.append(Object.assign(document.createElement('span'), { className: 'cp-tip-new', textContent: `⭐ Best in 365 days +${Math.round(gainYear)} W` }));
     const yv = year?.[d];
     if (b !== undefined) tip.append(Object.assign(document.createElement('span'), { className: 'cp-tip-best', textContent: `PR ${Math.round(b)} W` }));
     if (yv !== undefined) tip.append(Object.assign(document.createElement('span'), { className: 'cp-tip-year', textContent: `365 days ${Math.round(yv)} W` }));

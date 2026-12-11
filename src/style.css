@@ -169,6 +169,10 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
 .cp-tip-best { background: #a855f7; color: #fff; }
 .cp-tip-year { background: #14b8a6; color: #fff; }
 .cp-tip-ride { background: var(--accent); }
+.cp-tip-new { background: #fff; color: #111; }
+.cp-dot-pr { fill: #a855f7; stroke: #fff; stroke-width: 2; }
+.cp-dot-year { fill: #14b8a6; stroke: #fff; stroke-width: 2; }
+.cp-records { color: var(--text); margin-left: 8px; }
 .plan { justify-self: start; width: min(380px, 30vw); }
 .plan #block-list { max-height: 24vh; overflow-y: auto; }
 .time-col { display: flex; flex-direction: column; align-items: center; }
@@ -180,7 +184,6 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
 .blocks li.done { opacity: 0.4; text-decoration: line-through; }
 .blocks li.current { background: var(--panel); color: var(--text); font-weight: 600; border-left: 3px solid var(--accent); }
 .block-left { color: var(--accent); white-space: nowrap; }
-.pause-blocks { width: 100%; margin-top: 14px; }
 
 /* ---------- Pause extras ---------- */
 
@@ -308,7 +311,6 @@ body.mini {
 .zone-bar { margin: clamp(10px, 2vh, 22px) 0; }
 .recap-col .cp-title { margin-top: 0; }
 .recap-col .chart { margin-top: 0; }
-.pause-blocks { margin-top: 0; max-height: 26vh; overflow-y: auto; }
 .pause-options { margin-top: clamp(8px, 1.6vh, 18px); }
 .recap-actions { margin-top: clamp(4px, 1vh, 10px); }
 @media (max-width: 900px) {

@@ -3,7 +3,7 @@ import { getAverage, getReading } from './live';
 import { Recorder, clearDraft, loadDraft, loadDraftPlan, saveDraftPlan, type RideData } from './recorder';
 import { hrZone, loadSettings, parseZoneStarts, powerZone, saveSettings, shortcutOn, POWER_ZONES, SHORTCUTS, type ShortcutId } from './settings';
 import { bestAverage, computeStats, formatDuration, plannedTss, type RideStats } from './stats';
-import { renderChart, renderPowerCurve, renderWorkoutProfile, powerCurve } from './chart';
+import { curveRecords, renderChart, renderPowerCurve, renderWorkoutProfile, powerCurve } from './chart';
 import { createGauge, createHrGauge } from './gauge';
 import { openMini, closeMini, updateMini } from './mini';
 import { type Debrief, deleteRide, listRides, saveRide, downloadFit, loadBestCurve, loadYearCurve, mergeCurves, saveBestCurve, addCurveHistory } from './storage';
@@ -726,10 +726,12 @@ function renderRecap(): void {
   // Leave the curve alone while the pointer is reading it.
   if (!$('chart').matches(':hover')) {
     const ride = powerCurve(recorder.data.samples);
-    $('chart').replaceChildren(renderPowerCurve(ride, mergeCurves(loadBestCurve(), ride), mergeCurves(loadYearCurve(), ride)));
+    const before = { best: loadBestCurve(), year: loadYearCurve() };
+    const records = curveRecords(ride, before);
+    $('chart').replaceChildren(renderPowerCurve(ride, mergeCurves(before.best, ride), mergeCurves(before.year, ride), records));
+    const count = (k: number, emoji: string, one: string, many: string) => (k ? `${emoji} ${k} ${k === 1 ? one : many}` : '');
+    $('cp-records').textContent = [count(records.pr.size, '🏆', 'new PR', 'new PRs'), count(records.year.size, '⭐', 'best in 365 days', 'bests in 365 days')].filter(Boolean).join(' · ');
   }
-  $('pause-blocks').hidden = !workout;
-  if (workout) $('pause-blocks').replaceChildren(renderBlockList(workout, recorder.movingSeconds, settings));
   const total = s.zoneSeconds.reduce((a, b) => a + b, 0) || 1;
   $('zone-bar').replaceChildren(...s.zoneSeconds.map((sec, i) => {
     const seg = document.createElement('span');
