@@ -1,4 +1,3 @@
-import './style.css';
 import * as ble from './ble';
 import { getAverage, getReading } from './live';
 import { Recorder, clearDraft, loadDraft, type RideData } from './recorder';
@@ -11,8 +10,10 @@ import { listRides, saveRide, downloadFit, loadBestCurve, loadYearCurve, mergeCu
 import { simEnabled, startSim } from './sim';
 import { beep, primeAudio } from './beep';
 import { LIBRARY } from './library';
+import { sendScreen, sharingWasOn, startSharing } from './remote';
+import QRCode from 'qrcode';
 import { curvesFromLink, readWorkoutFile, workoutFromLink } from './import';
-import { releaseControl, setResistance, setTargetPower } from './control';
+import { calibrate, cancelCalibration, releaseControl, setResistance, setTargetPower } from './control';
 import { DEMO_WORKOUT, backStep, skipStep, stepAt, targetAt, renderBlockList, totalSeconds, type Workout } from './workout';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -56,8 +57,6 @@ ble.onStatus(renderDevices);
 function showHome(): void {
   $('home').hidden = false;
   $('ride').hidden = true;
-  $('ftp-label').textContent = String(settings.ftp);
-  $('maxhr-label').textContent = String(settings.maxHr);
   const draft = loadDraft();
   if (draft) {
     showBanner(`You have an unfinished ride (${formatDuration(draft.samples.length)}).`, [
@@ -200,6 +199,49 @@ const openSettings = () => {
   $<HTMLDialogElement>('settings').showModal();
 };
 $('open-settings').onclick = openSettings;
+
+// Phone screen: a QR code to open the live numbers on the phone.
+const screenStatus = (text: string) => ($('screen-status').textContent = text);
+async function openScreen(): Promise<void> {
+  $<HTMLDialogElement>('screen-dialog').showModal();
+  screenStatus('Getting ready…');
+  try {
+    const link = await startSharing(screenStatus);
+    const canvas = document.createElement('canvas');
+    await QRCode.toCanvas(canvas, link, { width: 240, margin: 1 });
+    $('screen-qr').replaceChildren(canvas);
+  } catch (err) {
+    screenStatus(`Couldn't start the phone screen (${(err as Error).message ?? err}).`);
+  }
+}
+$('open-screen').onclick = openScreen;
+$('pause-screen').onclick = openScreen;
+$('screen-close').onclick = () => $<HTMLDialogElement>('screen-dialog').close();
+// Shared before: be findable again right away, so the phone reconnects on its own.
+if (sharingWasOn()) startSharing(() => undefined).catch(() => undefined);
+
+// Spin-down calibration, from the Trainer section of the settings.
+const calStatus = (text: string) => ($('cal-status').textContent = text);
+$('calibrate').onclick = () => {
+  calStatus('Starting…');
+  let speedTimer: ReturnType<typeof setInterval> | undefined;
+  calibrate((s) => {
+    clearInterval(speedTimer);
+    if (s.step === 'speedup') {
+      const show = () => calStatus(`Pedal up to ${Math.round(s.high)} km/h (now ${Math.round(getReading('speed') ?? 0)} km/h)`);
+      show();
+      speedTimer = setInterval(show, 500);
+    } else if (s.step === 'coast') calStatus('Stop pedaling and let the flywheel spin down…');
+    else if (s.step === 'done') calStatus('Calibrated ✓');
+    else if (s.step === 'failed') calStatus('Calibration failed. Try again.');
+    else if (s.step === 'unsupported') calStatus("Your trainer calibrates itself: no spin-down needed.");
+    else if (s.step === 'nocontrol') calStatus('Connect the trainer first.');
+  });
+};
+$<HTMLDialogElement>('settings').addEventListener('close', () => {
+  cancelCalibration();
+  calStatus('');
+});
 $('pause-settings').onclick = openSettings;
 
 $<HTMLDialogElement>('settings').addEventListener('close', () => {
@@ -359,6 +401,19 @@ function renderRide(): void {
   if (showMenu && ($('recap').hidden || liveStatsAt !== recapAt)) renderRecap();
   $('recap').hidden = !showMenu;
   $('pause-sign').classList.toggle('over-menu', showMenu);
+
+  const at = workout ? stepAt(workout, seconds) : null;
+  const blockEl = $('block-list').querySelector('.current');
+  sendScreen({
+    power,
+    hr: hrShown,
+    cadence,
+    time: formatDuration(seconds),
+    zoneColor: power === null ? null : powerZone(power, settings).color,
+    paused,
+    line: workout ? $('workout-line').textContent ?? '' : '',
+    block: at && blockEl ? (blockEl.textContent ?? '').replace(/(\d+:\d\d left)/, ' · $1') : '',
+  });
 
   updateMini({
     power,
@@ -529,7 +584,6 @@ async function finishRide(data: RideData, plan: Workout | null = null): Promise<
       [`Use ${ftp} W`, () => {
         settings = { ...settings, ftp };
         saveSettings(settings);
-        $('ftp-label').textContent = String(ftp);
         hideBanner();
       }],
       ['Download .fit again', () => downloadFit(ride)],
@@ -547,6 +601,14 @@ function ftpFromTest(test: 'ramp' | 'ftp20', data: RideData): number | null {
   const best = bestAverage(power, test === 'ramp' ? 60 : 1200);
   return best ? Math.round(best * (test === 'ramp' ? 0.75 : 0.95)) : null;
 }
+
+// The screen stays awake for the whole ride. Chrome drops the lock when the tab is
+// hidden, so take it again when it comes back.
+document.addEventListener('visibilitychange', () => {
+  if (recorder && document.visibilityState === 'visible' && (!wakeLock || wakeLock.released)) {
+    navigator.wakeLock?.request('screen').then((l) => (wakeLock = l)).catch(() => undefined);
+  }
+});
 
 // Keep the numbers moving even between sensor updates.
 setInterval(() => recorder && renderRide(), 500);

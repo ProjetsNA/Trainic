@@ -4,6 +4,10 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#0b0d10" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>Trainic</title>
   </head>
   <body>
@@ -11,7 +15,10 @@
     <section id="home" class="screen">
       <header class="home-head">
         <h1>Trainic</h1>
-        <button id="open-settings" class="ghost" title="Settings">FTP <span id="ftp-label"></span> W · Max HR <span id="maxhr-label"></span></button>
+        <div class="head-actions">
+          <button id="open-screen" class="ghost" title="Show your numbers on your phone">Phone screen</button>
+          <button id="open-settings" class="ghost">Settings</button>
+        </div>
       </header>
       <div class="devices" data-devices></div>
       <p id="bt-warning" class="warning" hidden>Bluetooth isn't available here. Use Chrome on your Mac.</p>
@@ -102,7 +109,8 @@
           </div>
           <div class="pause-options">
             <div class="devices" data-devices></div>
-            <button id="pause-settings" class="ghost">FTP and HR settings</button>
+            <button id="pause-screen" class="ghost">Phone screen</button>
+            <button id="pause-settings" class="ghost">Settings</button>
           </div>
         </div>
       </div>
@@ -120,17 +128,30 @@
     <dialog id="settings">
       <form method="dialog" class="settings-form">
         <h2>Settings</h2>
-        <label>FTP (watts) <input id="ftp" type="number" min="50" max="600" required /></label>
-        <label>Max heart rate (bpm) <input id="maxhr" type="number" min="120" max="230" required /></label>
-        <label>Trainer resistance outside ERG: <output id="resistance-value">25</output>
-          <input id="resistance" type="range" min="0" max="100" step="1" />
-          <small class="muted">25 is the trainer's usual feel. Lower is lighter, higher is heavier.</small>
-        </label>
-        <label>Heart rate zones: where Z2, Z3, Z4 and Z5 start (bpm)
-          <input id="hrzones" type="text" inputmode="numeric" placeholder="e.g. 145, 156, 162, 170" />
-          <small class="muted">Copy them from Nolio. Leave empty to use % of max heart rate.</small>
-        </label>
-        <label class="check"><input id="hrgauge" type="checkbox" /> Heart rate zones: show heart rate on a gauge</label>
+        <fieldset>
+          <legend>Power</legend>
+          <label>FTP (watts) <input id="ftp" type="number" min="50" max="600" required /></label>
+        </fieldset>
+        <fieldset>
+          <legend>Heart rate</legend>
+          <label>Max heart rate (bpm) <input id="maxhr" type="number" min="120" max="230" required /></label>
+          <label>Zones: where Z2, Z3, Z4 and Z5 start (bpm)
+            <input id="hrzones" type="text" inputmode="numeric" placeholder="e.g. 145, 156, 162, 170" />
+            <small class="muted">Copy them from Nolio. Leave empty to use % of max heart rate.</small>
+          </label>
+          <label class="check"><input id="hrgauge" type="checkbox" /> Show heart rate on a gauge, coloured by zone</label>
+        </fieldset>
+        <fieldset>
+          <legend>Trainer</legend>
+          <label>Resistance outside ERG: <output id="resistance-value">25</output>
+            <input id="resistance" type="range" min="0" max="100" step="1" />
+            <small class="muted">25 is the trainer's usual feel. Lower is lighter, higher is heavier.</small>
+          </label>
+          <div class="calibrate">
+            <button type="button" id="calibrate" class="ghost">Calibrate (spin-down)</button>
+            <span id="cal-status" class="muted"></span>
+          </div>
+        </fieldset>
         <div class="recap-actions">
           <button value="cancel" class="choice" formnovalidate>Cancel</button>
           <button value="save" class="choice primary">Save</button>
@@ -138,6 +159,16 @@
       </form>
     </dialog>
 
-    <script type="module" src="/src/main.ts"></script>
+    <dialog id="screen-dialog">
+      <div class="library">
+        <h2>Phone screen</h2>
+        <p class="muted">Scan with your phone's camera. Your numbers show there live while this page stays open.</p>
+        <div id="screen-qr" class="screen-qr"></div>
+        <p id="screen-status" class="muted"></p>
+        <div class="recap-actions"><button id="screen-close" class="choice">Close</button></div>
+      </div>
+    </dialog>
+
+    <script type="module" src="/src/entry.ts"></script>
   </body>
 </html>

@@ -3,6 +3,7 @@
 
 const FTMS = 0x1826;
 const CONTROL_POINT = 0x2ad9;
+const MACHINE_STATUS = 0x2ada;
 
 type Wish = { kind: 'power'; watts: number } | { kind: 'grade'; percent: number };
 
@@ -30,6 +31,14 @@ export async function attachControl(server: BluetoothRemoteGATTServer): Promise<
     const svc = await server.getPrimaryService(FTMS);
     const ch = await svc.getCharacteristic(CONTROL_POINT);
     await ch.startNotifications(); // FTMS answers every command on this characteristic
+    ch.addEventListener('characteristicvaluechanged', () => ch.value && onControlAnswer(ch.value));
+    try {
+      const st = await svc.getCharacteristic(MACHINE_STATUS);
+      st.addEventListener('characteristicvaluechanged', () => st.value && onMachineStatus(st.value));
+      await st.startNotifications();
+    } catch {
+      /* optional: calibration then relies on the control point answers only */
+    }
     await ch.writeValueWithResponse(new Uint8Array([0x00])); // request control
     await ch.writeValueWithResponse(new Uint8Array([0x07])); // start or resume
     cp = ch;
@@ -68,6 +77,7 @@ function want(w: Wish): void {
 }
 
 async function flush(): Promise<void> {
+  if (calibrating) return; // no ERG or resistance writes during a spin-down
   if (writing || !pending || same(pending, sent)) return;
   const w = pending;
   if (simulated) {
@@ -109,4 +119,70 @@ export function releaseControl(): void {
   sent = null;
   if (simulated) listeners.forEach((fn) => fn(null));
   else cp?.writeValueWithResponse(new Uint8Array([0x01])).catch(() => undefined); // reset
+}
+
+// ---------- Spin-down calibration (FTMS Spin Down Control, op code 0x13) ----------
+
+export type CalStep =
+  | { step: 'nocontrol' | 'unsupported' | 'coast' | 'done' | 'failed' }
+  | { step: 'speedup'; low: number; high: number }; // target speed window, km/h
+
+let calibrating = false;
+let calListener: ((s: CalStep) => void) | null = null;
+let calTimer: ReturnType<typeof setTimeout> | undefined;
+
+function calReport(s: CalStep): void {
+  calListener?.(s);
+  if (s.step === 'done' || s.step === 'failed' || s.step === 'unsupported') endCalibration();
+}
+
+function endCalibration(): void {
+  clearTimeout(calTimer);
+  calibrating = false;
+  calListener = null;
+  sent = null; // send the current wish again
+  flush();
+}
+
+/** Starts a spin-down. Steps arrive through onStep: speed up, coast, then done or failed. */
+export async function calibrate(onStep: (s: CalStep) => void): Promise<void> {
+  if (simulated) {
+    onStep({ step: 'speedup', low: 33, high: 36 });
+    setTimeout(() => onStep({ step: 'coast' }), 4000);
+    setTimeout(() => onStep({ step: 'done' }), 8000);
+    return;
+  }
+  if (!cp) return onStep({ step: 'nocontrol' });
+  calibrating = true;
+  calListener = onStep;
+  calTimer = setTimeout(() => calReport({ step: 'failed' }), 120_000);
+  try {
+    await cp.writeValueWithResponse(new Uint8Array([0x13, 0x01])); // spin down: start
+  } catch {
+    calReport({ step: 'failed' });
+  }
+}
+
+export function cancelCalibration(): void {
+  if (!calibrating) return;
+  cp?.writeValueWithResponse(new Uint8Array([0x13, 0x02])).catch(() => undefined); // ignore
+  endCalibration();
+}
+
+// Control point answer: 0x80, op code, result (1 = success), then parameters.
+function onControlAnswer(v: DataView): void {
+  if (!calibrating || v.byteLength < 3 || v.getUint8(0) !== 0x80 || v.getUint8(1) !== 0x13) return;
+  const result = v.getUint8(2);
+  if (result === 0x02) return calReport({ step: 'unsupported' });
+  if (result !== 0x01) return calReport({ step: 'failed' });
+  if (v.byteLength >= 7) calReport({ step: 'speedup', low: v.getUint16(3, true) / 100, high: v.getUint16(5, true) / 100 });
+}
+
+// Fitness Machine Status 0x14: spin down status (1 requested, 2 success, 3 error, 4 stop pedaling).
+function onMachineStatus(v: DataView): void {
+  if (!calibrating || v.byteLength < 2 || v.getUint8(0) !== 0x14) return;
+  const status = v.getUint8(1);
+  if (status === 0x02) calReport({ step: 'done' });
+  else if (status === 0x03) calReport({ step: 'failed' });
+  else if (status === 0x04) calReport({ step: 'coast' });
 }
