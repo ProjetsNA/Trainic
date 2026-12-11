@@ -11,28 +11,24 @@
     <title>Trainic</title>
   </head>
   <body>
-    <!-- Start screen: two choices, nothing else. -->
+    <!-- Start screen: four tiles. -->
     <section id="home" class="screen">
       <header class="home-head">
         <h1>Trainic</h1>
-        <div class="head-actions">
-          <button id="open-screen" class="ghost" title="Show your numbers on your phone">Phone screen</button>
-          <button id="open-settings" class="ghost">Settings</button>
-        </div>
       </header>
       <div class="devices" data-devices></div>
       <p id="bt-warning" class="warning" hidden>Bluetooth isn't available here. Use Chrome on your Mac.</p>
       <div id="banner" class="banner" hidden></div>
-      <div class="choices">
-        <button id="free-ride" class="choice primary">Free ride</button>
-        <button id="workout" class="choice">Workout<small>Tests, the library, or a .zwo from Nolio</small></button>
+      <div class="tiles">
+        <button id="free-ride" class="tile">Free ride<small>Just ride. Everything is recorded.</small></button>
+        <button id="today" class="tile"><span id="today-title">Workout of the day</span><small id="today-sub"></small></button>
+        <button id="workout" class="tile">Library<small>FTP tests, workouts, or a .zwo file</small></button>
+        <button id="open-history" class="tile">History<small id="history-sub">Your rides</small></button>
+        <button id="open-settings" class="tile">Settings<small>FTP, heart rate, trainer</small></button>
+        <button id="open-screen" class="tile">Phone screen<small>Your numbers on your phone</small></button>
         <input id="workout-file" type="file" accept=".zwo,.erg,.mrc" hidden />
       </div>
-      <button id="load-file" class="link" hidden>Other workouts</button>
-      <section id="history" class="history" hidden>
-        <h2>Past rides</h2>
-        <ol id="history-list"></ol>
-      </section>
+    </section>
     </section>
 
     <!-- Ride screen: the big gauge and the numbers around it. -->
@@ -157,6 +153,16 @@
           <button value="save" class="choice primary">Save</button>
         </div>
       </form>
+    </dialog>
+
+    <dialog id="history-dialog">
+      <div class="library">
+        <h2>History</h2>
+        <div id="unfinished" class="unfinished" hidden></div>
+        <ol id="history-list" class="history-list"></ol>
+        <p id="history-empty" class="muted" hidden>No rides yet.</p>
+        <div class="recap-actions"><button id="history-close" class="choice">Close</button></div>
+      </div>
     </dialog>
 
     <dialog id="screen-dialog">

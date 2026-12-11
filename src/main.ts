@@ -1,6 +1,6 @@
 import * as ble from './ble';
 import { getAverage, getReading } from './live';
-import { Recorder, clearDraft, loadDraft, type RideData } from './recorder';
+import { Recorder, clearDraft, loadDraft, loadDraftPlan, saveDraftPlan, type RideData } from './recorder';
 import { hrZone, loadSettings, parseZoneStarts, powerZone, saveSettings, POWER_ZONES } from './settings';
 import { bestAverage, computeStats, formatDuration, type RideStats } from './stats';
 import { renderChart, renderPowerCurve, powerCurve } from './chart';
@@ -57,21 +57,42 @@ ble.onStatus(renderDevices);
 function showHome(): void {
   $('home').hidden = false;
   $('ride').hidden = true;
-  const draft = loadDraft();
-  if (draft) {
-    showBanner(`You have an unfinished ride (${formatDuration(draft.samples.length)}).`, [
-      ['Save it', () => finishRide(draft)],
-      ['Discard', () => { clearDraft(); hideBanner(); }],
-    ]);
-  }
   renderDevices();
+  renderToday();
   renderHistory();
 }
 
 // Past rides kept in this browser, newest first, each with its .fit.
 async function renderHistory(): Promise<void> {
   const rides = await listRides().catch(() => []);
-  $('history').hidden = !rides.length;
+  const draft = loadDraft();
+  // An unfinished ride (crash, closed tab): continue it, save it as it is, or discard it.
+  $('unfinished').hidden = !draft;
+  $('open-history').classList.toggle('alert', !!draft);
+  $('history-sub').textContent = draft
+    ? `Unfinished ride (${formatDuration(draft.samples.length)}): continue it here`
+    : rides.length ? `${rides.length} ride${rides.length > 1 ? 's' : ''}` : 'Your rides';
+  if (draft) {
+    const text = document.createElement('span');
+    text.textContent = `Unfinished ride · ${formatDuration(draft.samples.length)}`;
+    const btn = (label: string, primary: boolean, fn: () => void) => {
+      const b = document.createElement('button');
+      b.className = primary ? 'choice primary' : 'ghost';
+      b.textContent = label;
+      b.onclick = () => {
+        $<HTMLDialogElement>('history-dialog').close();
+        fn();
+      };
+      return b;
+    };
+    $('unfinished').replaceChildren(
+      text,
+      btn('Continue', true, () => startRide(loadDraftPlan<Workout>(), draft)),
+      btn('Save', false, () => finishRide(draft, loadDraftPlan<Workout>())),
+      btn('Discard', false, () => { clearDraft(); renderHistory(); }),
+    );
+  }
+  $('history-empty').hidden = !!rides.length || !!draft;
   $('history-list').replaceChildren(...rides.map((r) => {
     const li = document.createElement('li');
     const d = new Date(r.id);
@@ -111,7 +132,6 @@ $('free-ride').onclick = () => startRide(null);
 // Workout: pick (or drop) the file exported from Nolio; the ride starts right away.
 // ?sim&workout skips the file and uses a sample session.
 const demoWorkout = simEnabled() && new URLSearchParams(location.search).has('workout');
-if (demoWorkout) $('workout').innerHTML = `Workout<small>${DEMO_WORKOUT.name} (sample)</small>`;
 
 async function startFromFile(file: File | undefined): Promise<void> {
   if (!file || recorder) return;
@@ -140,22 +160,51 @@ if (linkedCurves.best || linkedCurves.dated.length) {
   showBanner('Best power curves loaded from Nolio.');
 }
 // A workout in the link (#w=...) becomes today's workout: one click to start.
-let linked: Workout | null = null;
+// It is kept for the day, so the tile stays ready, and other open Trainic tabs pick it up.
+const TODAY_KEY = 'trainic.today';
+const localDate = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD
 try {
-  linked = workoutFromLink(location.hash);
+  const w = new URLSearchParams(location.hash.slice(1)).get('w');
+  if (w && workoutFromLink(location.hash)) localStorage.setItem(TODAY_KEY, JSON.stringify({ date: localDate(), w }));
 } catch {
-  showBanner("The workout in this link can't be read. Free ride, or load the file instead.");
+  showBanner("The workout in this link can't be read. Free ride, or pick one in the library.");
 }
-if (linked) {
-  const mins = Math.round(totalSeconds(linked) / 60);
-  $('workout').innerHTML = `Today's workout<small></small>`;
-  $('workout').querySelector('small')!.textContent = `${linked.name} · ${Math.floor(mins / 60)}h${String(mins % 60).padStart(2, '0')}`;
-  $('workout').classList.add('primary');
-  $('free-ride').classList.remove('primary');
-  $('load-file').hidden = false;
+
+function todaysWorkout(): Workout | null {
+  if (demoWorkout) return DEMO_WORKOUT;
+  try {
+    const saved = JSON.parse(localStorage.getItem(TODAY_KEY) ?? 'null') as { date: string; w: string } | null;
+    return saved?.date === localDate() ? workoutFromLink(`#w=${saved.w}`) : null;
+  } catch {
+    return null;
+  }
 }
-$('workout').onclick = () => (demoWorkout ? startRide(DEMO_WORKOUT) : linked ? startRide(linked) : openLibrary());
-$('load-file').onclick = () => openLibrary();
+
+// Workout of the day: ready to start, or waiting until Claude sends it ("my ride").
+function renderToday(): void {
+  const today = todaysWorkout();
+  const tile = $('today');
+  tile.classList.toggle('primary', !!today);
+  tile.classList.toggle('waiting', !today);
+  $('free-ride').classList.toggle('primary', !today);
+  if (today) {
+    const mins = Math.round(totalSeconds(today) / 60);
+    $('today-sub').textContent = `${today.name} · ${Math.floor(mins / 60)}h${String(mins % 60).padStart(2, '0')}`;
+  } else {
+    $('today-sub').innerHTML = '<span class="spinner"></span>Waiting for today\'s workout. Ask Claude “my ride”.';
+  }
+}
+$('today').onclick = () => {
+  const today = todaysWorkout();
+  if (today) startRide(today);
+};
+window.addEventListener('storage', (e) => e.key === TODAY_KEY && !recorder && renderToday());
+$('workout').onclick = () => openLibrary();
+$('open-history').onclick = () => {
+  renderHistory();
+  $<HTMLDialogElement>('history-dialog').showModal();
+};
+$('history-close').onclick = () => $<HTMLDialogElement>('history-dialog').close();
 
 // Workout library: the built-in sessions (FTP tests included), or a file from Nolio.
 function openLibrary(): void {
@@ -310,15 +359,17 @@ $('erg-toggle').onclick = () => {
 function moveInPlan(move: (w: Workout, t: number) => boolean): void {
   if (recorder && workout && move(workout, recorder.movingSeconds)) {
     liveStatsAt = -1; // redraw the plan now
+    saveDraftPlan(workout);
     renderRide();
   }
 }
 $('skip').onclick = () => moveInPlan(skipStep);
 $('back').onclick = () => moveInPlan(backStep);
 
-function startRide(plan: Workout | null): void {
+function startRide(plan: Workout | null, resumeFrom?: RideData): void {
   // A copy: skipping a step edits the plan for this ride only.
   workout = plan && { ...plan, steps: plan.steps.map((st) => ({ ...st })) };
+  saveDraftPlan(workout);
   ergOn = true;
   intensity = 1;
   beepedAt = -1;
@@ -327,7 +378,7 @@ function startRide(plan: Workout | null): void {
   hideBanner();
   $('home').hidden = true;
   $('ride').hidden = false;
-  recorder = new Recorder(renderRide);
+  recorder = new Recorder(renderRide, resumeFrom);
   recorder.begin();
   navigator.wakeLock?.request('screen').then((l) => (wakeLock = l)).catch(() => undefined);
   renderDevices();
