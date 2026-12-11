@@ -112,8 +112,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .recap-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px 24px; width: 100%; }
 .recap-grid div { display: flex; flex-direction: column; }
 .recap-grid .label { color: var(--muted); font-size: 0.85rem; }
-.recap-grid .value { font-size: 1.7rem; font-weight: 700; }
-.zone-bar { display: flex; width: 100%; height: 10px; border-radius: 5px; overflow: hidden; margin: 22px 0; background: var(--line); }
+.recap-grid .value { font-size: 1.7rem; font-weight: 700; white-space: nowrap; }
 .recap-actions { display: flex; gap: 14px; }
 @media (max-width: 700px) { .recap-grid { grid-template-columns: repeat(2, 1fr); } }
 
@@ -169,6 +168,10 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
 .cp-tip-best { background: #a855f7; color: #fff; }
 .cp-tip-year { background: #14b8a6; color: #fff; }
 .cp-tip-ride { background: var(--accent); }
+.cp-tip-new { background: #fff; color: #111; }
+.cp-dot-pr { fill: #a855f7; stroke: #fff; stroke-width: 2; }
+.cp-dot-year { fill: #14b8a6; stroke: #fff; stroke-width: 2; }
+.cp-records { color: var(--text); margin-left: 8px; }
 .plan { justify-self: start; width: min(380px, 30vw); }
 .plan #block-list { max-height: 24vh; overflow-y: auto; }
 .time-col { display: flex; flex-direction: column; align-items: center; }
@@ -180,7 +183,6 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
 .blocks li.done { opacity: 0.4; text-decoration: line-through; }
 .blocks li.current { background: var(--panel); color: var(--text); font-weight: 600; border-left: 3px solid var(--accent); }
 .block-left { color: var(--accent); white-space: nowrap; }
-.pause-blocks { width: 100%; margin-top: 14px; }
 
 /* ---------- Pause extras ---------- */
 
@@ -248,6 +250,10 @@ body.mini {
 .phone-row span { font-size: min(18vw, 12vh); font-weight: 700; line-height: 1; }
 .phone-row small, .phone-status { color: var(--muted); }
 .phone-time { text-align: center; font-size: 2.2rem; font-weight: 700; }
+.phone-next { display: flex; align-items: center; gap: 12px; background: var(--panel); border-radius: 18px; padding: 14px 18px; font-size: 1.25rem; }
+.phone-next-label, .phone-next-when { color: var(--muted); }
+.phone-next-when { margin-left: auto; white-space: nowrap; }
+.phone-next .pill { padding: 2px 10px; border-radius: 999px; color: #fff; font-weight: 700; font-size: 0.95rem; }
 .phone-status { text-align: center; min-height: 1.2em; }
 
 /* ---------- Home tiles ---------- */
@@ -267,6 +273,8 @@ body.mini {
 .history-list li { display: flex; gap: 12px; align-items: center; padding: 8px 4px; border-bottom: 1px solid var(--line); }
 .history-list li .what { flex: 1; }
 .history-list li .nums { color: var(--muted); }
+.history-list .delete-ride { min-width: 2.2em; color: var(--muted); }
+.history-list .delete-ride:hover, .history-list .delete-ride.confirm { color: #fff; background: #b91c1c; border-color: #b91c1c; }
 .unfinished { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 14px; border: 1px solid #eab308; border-radius: 10px; }
 .unfinished span { flex: 1; }
 
@@ -303,10 +311,8 @@ body.mini {
 .recap-col { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .recap-grid { gap: clamp(8px, 1.6vh, 18px) clamp(12px, 1.6vw, 24px); }
 .recap-grid .value { font-size: clamp(1.1rem, 3vh, 1.7rem); }
-.zone-bar { margin: clamp(10px, 2vh, 22px) 0; }
 .recap-col .cp-title { margin-top: 0; }
 .recap-col .chart { margin-top: 0; }
-.pause-blocks { margin-top: 0; max-height: 26vh; overflow-y: auto; }
 .pause-options { margin-top: clamp(8px, 1.6vh, 18px); }
 .recap-actions { margin-top: clamp(4px, 1vh, 10px); }
 @media (max-width: 900px) {

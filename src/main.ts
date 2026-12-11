@@ -3,20 +3,20 @@ import { getAverage, getReading } from './live';
 import { Recorder, clearDraft, loadDraft, loadDraftPlan, saveDraftPlan, type RideData } from './recorder';
 import { hrZone, loadSettings, parseZoneStarts, powerZone, saveSettings, shortcutOn, POWER_ZONES, SHORTCUTS, type ShortcutId } from './settings';
 import { bestAverage, computeStats, formatDuration, plannedTss, type RideStats } from './stats';
-import { renderChart, renderPowerCurve, renderWorkoutProfile, powerCurve } from './chart';
+import { curveRecords, renderChart, renderPowerCurve, renderWorkoutProfile, powerCurve } from './chart';
 import { createGauge, createHrGauge } from './gauge';
 import { openMini, closeMini, updateMini } from './mini';
-import { type Debrief, listRides, saveRide, downloadFit, loadBestCurve, loadYearCurve, mergeCurves, saveBestCurve, addCurveHistory } from './storage';
+import { type Debrief, deleteRide, listRides, saveRide, downloadFit, loadBestCurve, loadYearCurve, mergeCurves, saveBestCurve, addCurveHistory } from './storage';
 import { simEnabled, startSim } from './sim';
 import { beep, primeAudio } from './beep';
 import { LIBRARY } from './library';
-import { onPhonePause, sendScreen, sharingWasOn, startSharing, type BlockProgress } from './remote';
+import { onPhonePause, sendScreen, sharingWasOn, startSharing, type BlockProgress, type NextStep } from './remote';
 import { renderProgress } from './progress';
 import { attachChartHover, refreshChartHover } from './hover';
 import QRCode from 'qrcode';
 import { curvesFromLink, readWorkoutFile, workoutFromLink } from './import';
 import { calibrate, cancelCalibration, releaseControl, setResistance, setTargetPower } from './control';
-import { DEMO_WORKOUT, applyIntensity, backStep, blocks, scaleStep, isUnstructured, stepColor, plannedFtpSeries, skipStep, stepAt, stepWatts, targetAt, renderBlockList, totalSeconds, type Workout } from './workout';
+import { DEMO_WORKOUT, applyIntensity, formatStepDuration, stepPill, backStep, blocks, scaleStep, isUnstructured, stepColor, plannedFtpSeries, skipStep, stepAt, stepWatts, targetAt, renderBlockList, totalSeconds, type Workout } from './workout';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -111,7 +111,22 @@ async function renderHistory(): Promise<void> {
     dl.textContent = '.fit';
     dl.title = 'Download the .fit again';
     dl.onclick = () => downloadFit(r);
-    li.append(what, nums, dl);
+    // Delete: the X turns red on hover; a first click asks, a second one deletes.
+    const del = document.createElement('button');
+    del.className = 'ghost delete-ride';
+    del.textContent = '×';
+    del.title = 'Delete this ride';
+    del.setAttribute('aria-label', 'Delete this ride');
+    del.onclick = () => {
+      if (!del.classList.contains('confirm')) {
+        del.classList.add('confirm');
+        del.textContent = 'Delete?';
+        return;
+      }
+      deleteRide(r.id).then(renderHistory);
+    };
+    del.onblur = () => { del.classList.remove('confirm'); del.textContent = '×'; };
+    li.append(what, nums, dl, del);
     return li;
   }));
 }
@@ -591,6 +606,7 @@ function renderRide(): void {
     line: workout ? $('workout-line').textContent ?? '' : '',
     block: at && blockEl ? [blockEl.querySelector('.block-text')?.textContent, blockEl.querySelector('.block-left')?.textContent].filter(Boolean).join(' · ') : '',
     progress,
+    next: workout && at ? nextStep(workout, at, seconds) : null,
   });
 
   updateMini({
@@ -601,6 +617,22 @@ function renderRide(): void {
     zone: power === null ? null : powerZone(power, settings),
     paused,
   });
+}
+
+/** The step after the one under way (or free ride once the plan ends), for the phone. */
+function nextStep(w: Workout, at: { index: number; start: number }, t: number): NextStep {
+  const s = w.steps[at.index + 1];
+  const inS = formatDuration(Math.max(0, at.start + w.steps[at.index].seconds - t));
+  if (!s) return { pill: 'free', color: '#6b7280', length: 'Free ride', watts: '', in: inS };
+  const pill = stepPill(w, s, settings);
+  const [a, b] = stepWatts(w, s, settings.ftp);
+  return {
+    pill: pill.textContent ?? '',
+    color: pill.style.background,
+    length: formatStepDuration(s.seconds),
+    watts: s.free ? '' : a === b ? `${Math.round(a)} W` : `${Math.round(a)}→${Math.round(b)} W`,
+    in: inS,
+  };
 }
 
 function blockProgress(w: Workout, t: number): BlockProgress | null {
@@ -692,35 +724,31 @@ function renderRecap(): void {
   const s = computeStats(recorder.data.samples, settings);
   $('recap-title').textContent =
     !$('debrief').hidden ? 'Debrief'
-    : recorder.state === 'autopaused' ? 'Paused · pedal to continue'
-    : recorder.state === 'paused' ? 'Paused · space bar to continue'
-    : 'Recording';
+    : recorder.state === 'autopaused' ? 'Stats · paused, pedal to continue'
+    : recorder.state === 'paused' ? 'Stats · paused, space bar to continue'
+    : 'Stats';
   const cells: [string, string][] = [
     ['Time', formatDuration(s.seconds)],
+    ['Distance', `${s.distanceKm.toFixed(1)} km`],
+    ['TSS', n(s.tss)],
+    ['Work', `${n(s.kj)} kJ`],
     ['Avg power', `${n(s.avgPower)} W`],
     ['Norm. power', `${n(s.np)} W`],
-    ['TSS', n(s.tss)],
+    ['Max power', `${n(s.maxPower)} W`],
+    ['Avg cadence', `${n(s.avgCadence)} rpm`],
     ['Avg HR', `${n(s.avgHr)} bpm`],
     ['Max HR', `${n(s.maxHr)} bpm`],
-    ['Avg cadence', `${n(s.avgCadence)} rpm`],
-    ['Work', `${n(s.kj)} kJ`],
   ];
   $('recap-grid').replaceChildren(...cells.map(([label, value]) => cell(label, value)));
   // Leave the curve alone while the pointer is reading it.
   if (!$('chart').matches(':hover')) {
     const ride = powerCurve(recorder.data.samples);
-    $('chart').replaceChildren(renderPowerCurve(ride, mergeCurves(loadBestCurve(), ride), mergeCurves(loadYearCurve(), ride)));
+    const before = { best: loadBestCurve(), year: loadYearCurve() };
+    const records = curveRecords(ride, before);
+    $('chart').replaceChildren(renderPowerCurve(ride, mergeCurves(before.best, ride), mergeCurves(before.year, ride), records));
+    const count = (k: number, emoji: string, one: string, many: string) => (k ? `${emoji} ${k} ${k === 1 ? one : many}` : '');
+    $('cp-records').textContent = [count(records.pr.size, '🏆', 'new PR', 'new PRs'), count(records.year.size, '⭐', 'best in 365 days', 'bests in 365 days')].filter(Boolean).join(' · ');
   }
-  $('pause-blocks').hidden = !workout;
-  if (workout) $('pause-blocks').replaceChildren(renderBlockList(workout, recorder.movingSeconds, settings));
-  const total = s.zoneSeconds.reduce((a, b) => a + b, 0) || 1;
-  $('zone-bar').replaceChildren(...s.zoneSeconds.map((sec, i) => {
-    const seg = document.createElement('span');
-    seg.style.flexGrow = String(sec / total);
-    seg.style.background = POWER_ZONES[i].color;
-    seg.title = `Z${i + 1}: ${formatDuration(sec)}`;
-    return seg;
-  }));
   if ($('recap').hidden) showShortPrompt(false, false);
 }
 
