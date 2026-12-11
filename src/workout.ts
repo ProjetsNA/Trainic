@@ -17,7 +17,7 @@ export interface Workout {
   name: string;
   unit: 'ftp' | 'watts'; // 'ftp': fraction of FTP (1 = 100%); 'watts': absolute
   steps: Step[];
-  test?: 'ramp' | 'ftp20'; // FTP tests: a new FTP is suggested at the end
+  test?: 'ramp' | 'ftp20' | 'cp5' | 'cpShort'; // FTP tests suggest a new FTP; CP tests show your bests
 }
 
 /** A step's targets in watts. */
@@ -38,7 +38,7 @@ export const totalSeconds = (w: Workout): number => w.steps.reduce((a, s) => a +
  */
 export function plannedFtpSeries(w: Workout, ftp: number): number[] {
   const out: number[] = [];
-  const freeAs = w.test === 'ftp20' ? 1 : 0.6;
+  const freeAs = w.test === 'ftp20' ? 1 : w.test === 'cp5' ? 1.2 : w.test === 'cpShort' ? 1.5 : 0.6;
   for (const s of w.steps) {
     const [a, b] = s.free ? [freeAs, freeAs] : w.unit === 'ftp' ? [s.from, s.to ?? s.from] : [s.from / ftp, (s.to ?? s.from) / ftp];
     for (let i = 0; i < s.seconds; i++) out.push(a + ((b - a) * i) / s.seconds);

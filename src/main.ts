@@ -252,6 +252,7 @@ function openLibrary(): void {
     title.textContent = workoutSummary(w);
     const small = document.createElement('small');
     small.textContent = about;
+    b.title = about;
     b.append(title, small, renderWorkoutProfile(w, settings));
     b.onclick = () => {
       $<HTMLDialogElement>('library').close();
@@ -830,7 +831,12 @@ async function finishRide(data: RideData, plan: Workout | null = null, debrief?:
   clearDraft();
   downloadFit(ride);
   renderHistory();
-  const ftp = plan?.test ? ftpFromTest(plan.test, data) : null;
+  const bests = plan?.test === 'cp5' || plan?.test === 'cpShort' ? cpBests(plan.test, data) : null;
+  if (bests) {
+    showBanner(`Test done: ${bests}.`, [['Download .fit again', () => downloadFit(ride)]]);
+    return;
+  }
+  const ftp = plan?.test === 'ramp' || plan?.test === 'ftp20' ? ftpFromTest(plan.test, data) : null;
   if (ftp) {
     showBanner(`Test done: your FTP is about ${ftp} W (now ${settings.ftp} W).`, [
       [`Use ${ftp} W`, () => {
@@ -845,6 +851,17 @@ async function finishRide(data: RideData, plan: Workout | null = null, debrief?:
   showBanner(`Ride saved: ${formatDuration(stats.seconds)}, ${Math.round(stats.avgPower ?? 0)} W average.`, [
     ['Download again', () => downloadFit(ride)],
   ]);
+}
+
+/** CP tests: the best average power over the tested durations. */
+function cpBests(test: 'cp5' | 'cpShort', data: RideData): string | null {
+  const power = data.samples.map((x) => x.power ?? 0);
+  const durations: [number, string][] = test === 'cp5' ? [[300, '5 min']] : [[5, '5 s'], [30, '30 s'], [60, '1 min']];
+  const parts = durations.map(([d, label]) => {
+    const best = bestAverage(power, d);
+    return best ? `best ${label} ${Math.round(best)} W` : null;
+  });
+  return parts.every(Boolean) ? parts.join(' · ') : null;
 }
 
 /** Ramp test: 75% of the best minute. 20 min test: 95% of the best 20 minutes. */
