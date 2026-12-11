@@ -2,6 +2,7 @@
 // .zwo (Zwift XML, % of FTP), .mrc (% of FTP) and .erg (watts).
 
 import type { Step, Workout } from './workout';
+import { CURVE_DURATIONS, type Curve } from './chart';
 
 const num = (el: Element, name: string): number | null => {
   const v = el.getAttribute(name) ?? el.getAttribute(name.toLowerCase());
@@ -99,4 +100,50 @@ export function workoutFromLink(hash: string): Workout | null {
   const b64 = w.replace(/-/g, '+').replace(/_/g, '/');
   const bytes = Uint8Array.from(atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4)), (c) => c.charCodeAt(0));
   return parseWorkoutText(new TextDecoder().decode(bytes), '');
+}
+
+/**
+ * Power curves handed over in the link, from Nolio's records:
+ *   #pb=1:1132,5:1075,60:435,...           all-time best (seconds:watts)
+ *   &py=2026-01-28~1:900,...;2026-02-27~... best of each month, dated by its last ride
+ */
+export function curvesFromLink(hash: string): { best: Curve | null; dated: { date: string; curve: Curve }[] } {
+  const q = new URLSearchParams(hash.replace(/^#/, ''));
+  const best = curveFromPairs(q.get('pb') ?? '');
+  const dated = (q.get('py') ?? '')
+    .split(';')
+    .map((part) => {
+      const [date, pairs] = part.split('~');
+      const curve = /^\d{4}-\d{2}-\d{2}$/.test(date ?? '') ? curveFromPairs(pairs ?? '') : null;
+      return curve && { date, curve };
+    })
+    .filter((x): x is { date: string; curve: Curve } => !!x);
+  return { best, dated };
+}
+
+/**
+ * seconds:watts pairs read onto the curve's own durations: log-time
+ * interpolation between points, and never rising with time.
+ */
+function curveFromPairs(raw: string): Curve | null {
+  const pts = raw
+    .split(',')
+    .map((p) => p.split(':').map(Number))
+    .filter(([s, w]) => s > 0 && w > 0)
+    .sort((a, b) => a[0] - b[0]);
+  if (pts.length < 2) return null;
+  // Best average power can only drop as the duration grows.
+  for (let i = pts.length - 2; i >= 0; i--) pts[i][1] = Math.max(pts[i][1], pts[i + 1][1]);
+  const curve: Curve = {};
+  for (const d of CURVE_DURATIONS) {
+    if (d < pts[0][0] || d > pts[pts.length - 1][0]) continue;
+    const j = pts.findIndex(([s]) => s >= d);
+    const [s1, w1] = pts[j];
+    if (s1 === d) curve[d] = w1;
+    else {
+      const [s0, w0] = pts[j - 1];
+      curve[d] = w0 + (w1 - w0) * (Math.log(d / s0) / Math.log(s1 / s0));
+    }
+  }
+  return curve;
 }

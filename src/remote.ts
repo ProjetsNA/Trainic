@@ -1,0 +1,145 @@
+// Phone as a second screen. The Mac page and the phone meet through PeerJS's
+// public broker (only to find each other); the numbers then go straight from
+// one to the other over WebRTC. The phone only displays; it controls nothing.
+
+import Peer, { type DataConnection, type PeerOptions } from 'peerjs';
+
+export interface ScreenState {
+  power: number | null;
+  hr: number | null;
+  cadence: number | null;
+  time: string;
+  zoneColor: string | null;
+  paused: boolean;
+  line: string; // workout name, time left, target
+  block: string; // current block and its time left
+}
+
+// ---------- Mac side ----------
+
+const ID_KEY = 'trainic.screenId';
+const ON_KEY = 'trainic.screenOn';
+let peer: Peer | null = null;
+const conns = new Set<DataConnection>();
+let last: ScreenState | null = null;
+let statusFn: (text: string) => void = () => undefined;
+
+// For local testing only: localStorage 'trainic.broker' = 'localhost:9000' uses your own PeerJS server.
+function brokerOptions(): PeerOptions {
+  const b = localStorage.getItem('trainic.broker');
+  if (!b) return {};
+  const [host, port] = b.split(':');
+  return { host, port: Number(port), path: '/', secure: false };
+}
+
+const randomId = () => `trainic-${crypto.randomUUID().slice(0, 12)}`;
+
+function report(): void {
+  statusFn(!peer?.open ? 'Getting ready…' : conns.size ? `Phone connected${conns.size > 1 ? ` (${conns.size})` : ''} ✓` : 'Waiting for the phone…');
+}
+
+/** Starts sharing (once) and gives the link the phone opens. */
+export function startSharing(onStatus: (text: string) => void): Promise<string> {
+  statusFn = onStatus;
+  localStorage.setItem(ON_KEY, '1');
+  const link = (id: string) => `${location.origin}${location.pathname}?screen=${id}`;
+  if (peer?.open) {
+    report();
+    return Promise.resolve(link(peer.id));
+  }
+  return new Promise((resolve, reject) => {
+    const id = localStorage.getItem(ID_KEY) ?? randomId();
+    localStorage.setItem(ID_KEY, id);
+    const open = (wanted: string) => {
+      peer = new Peer(wanted, brokerOptions());
+      peer.on('open', (got) => {
+        report();
+        resolve(link(got));
+      });
+      peer.on('connection', (c) => {
+        c.on('open', () => {
+          conns.add(c);
+          if (last) c.send(last);
+          report();
+        });
+        c.on('close', () => {
+          conns.delete(c);
+          report();
+        });
+      });
+      peer.on('disconnected', () => peer?.reconnect());
+      peer.on('error', (err) => {
+        // The saved id is held by another Trainic tab: use a fresh one.
+        if (err.type === 'unavailable-id') {
+          peer?.destroy();
+          const fresh = randomId();
+          localStorage.setItem(ID_KEY, fresh);
+          open(fresh);
+        } else if (!peer?.open) reject(err);
+      });
+    };
+    open(id);
+  });
+}
+
+/** Shared before? Then the phone can find this page again after a reload. */
+export const sharingWasOn = (): boolean => localStorage.getItem(ON_KEY) === '1';
+
+export function sendScreen(s: ScreenState): void {
+  last = s;
+  for (const c of conns) if (c.open) c.send(s);
+}
+
+// ---------- Phone side ----------
+
+export function runPhoneScreen(id: string, root: HTMLElement): void {
+  root.innerHTML = `
+    <div class="phone">
+      <div class="phone-line" data-line></div>
+      <div class="phone-block" data-block></div>
+      <div class="phone-power" data-power-tile><span data-power>--</span></div>
+      <div class="phone-row">
+        <div><span data-hr>--</span><small>bpm</small></div>
+        <div><span data-cad>--</span><small>rpm</small></div>
+      </div>
+      <div class="phone-time" data-time>0:00</div>
+      <div class="phone-status" data-status>Looking for Trainic on your Mac…</div>
+    </div>`;
+  const q = (sel: string) => root.querySelector<HTMLElement>(sel)!;
+  const fmt = (v: number | null) => (v === null ? '--' : String(Math.round(v)));
+
+  // Keep the phone awake (needs a tap on some phones).
+  const keepAwake = () => navigator.wakeLock?.request('screen').catch(() => undefined);
+  keepAwake();
+  root.addEventListener('click', keepAwake);
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && keepAwake());
+
+  const me = new Peer(brokerOptions());
+  const connect = () => {
+    const c = me.connect(id, { reliable: true });
+    c.on('open', () => (q('[data-status]').textContent = ''));
+    c.on('data', (raw) => {
+      const d = raw as ScreenState;
+      q('[data-power]').textContent = fmt(d.power);
+      q('[data-power-tile]').style.background = d.zoneColor && !d.paused ? d.zoneColor : '';
+      q('[data-hr]').textContent = fmt(d.hr);
+      q('[data-cad]').textContent = fmt(d.cadence);
+      q('[data-time]').textContent = d.paused ? `Paused · ${d.time}` : d.time;
+      q('[data-line]').textContent = d.line;
+      q('[data-block]').textContent = d.block;
+    });
+    c.on('close', () => {
+      q('[data-status]').textContent = 'Connection lost. Reconnecting…';
+      setTimeout(connect, 3000);
+    });
+  };
+  me.on('open', connect);
+  me.on('error', (err) => {
+    // The Mac page isn't there (yet): keep trying.
+    if (err.type === 'peer-unavailable') {
+      q('[data-status]').textContent = 'Open Trainic on your Mac. Retrying…';
+      setTimeout(connect, 4000);
+    }
+  });
+  me.on('disconnected', () => me.reconnect());
+}

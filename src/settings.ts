@@ -5,10 +5,14 @@ export interface Settings {
   maxHr: number;
   /** Where zones 2 to 5 start, in bpm (as in Nolio). Empty: zones come from max HR. */
   hrZoneStarts: number[];
+  /** Trainer resistance outside ERG, 0-100; 25 is the trainer's usual feel. */
+  resistance: number;
+  /** Show heart rate on a small gauge coloured by HR zone, instead of the plain number. */
+  hrGauge: boolean;
 }
 
 const KEY = 'trainic.settings';
-const DEFAULTS: Settings = { ftp: 250, maxHr: 185, hrZoneStarts: [] };
+const DEFAULTS: Settings = { ftp: 250, maxHr: 185, hrZoneStarts: [], resistance: 25, hrGauge: false };
 
 export function loadSettings(): Settings {
   try {

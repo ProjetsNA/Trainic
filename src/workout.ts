@@ -6,12 +6,14 @@ export interface Step {
   from: number; // target at the start of the step, in the workout's unit
   to?: number; // target at the end, for ramps; same as `from` when missing
   free?: boolean; // no target (free ride); from/to are 0
+  part?: Step; // the done part of a step cut short by Next or Back: the full step
 }
 
 export interface Workout {
   name: string;
   unit: 'ftp' | 'watts'; // 'ftp': fraction of FTP (1 = 100%); 'watts': absolute
   steps: Step[];
+  test?: 'ramp' | 'ftp20'; // FTP tests: a new FTP is suggested at the end
 }
 
 /** A step's targets in watts. */
@@ -33,6 +35,63 @@ export function targetAt(w: Workout, t: number): number | null {
     start += s.seconds;
   }
   return null;
+}
+
+/** The step under way at second `t`, with where it started; null past the end. */
+export function stepAt(w: Workout, t: number): { index: number; start: number } | null {
+  let start = 0;
+  for (let i = 0; i < w.steps.length; i++) {
+    if (t < start + w.steps[i].seconds) return { index: i, start };
+    start += w.steps[i].seconds;
+  }
+  return null;
+}
+
+/**
+ * Skip the rest of the current step: it ends now, so the plan, the ride clock
+ * and the chart stay on the same time line. Returns false past the end.
+ */
+export function skipStep(w: Workout, t: number): boolean {
+  const at = stepAt(w, t);
+  if (!at) return false;
+  w.steps.splice(at.index, 1, ...cutAt(w.steps[at.index], Math.floor(t - at.start)));
+  return true;
+}
+
+/** The part of step `s` done after `done` seconds (none under a second). */
+function cutAt(s: Step, done: number): Step[] {
+  if (done <= 0) return [];
+  const full = s.part ?? s;
+  const to = s.from + ((s.to ?? s.from) - s.from) * (done / s.seconds);
+  const cut: Step = { ...s, seconds: done, part: full };
+  if (s.to !== undefined && to !== s.from) cut.to = to;
+  return [cut];
+}
+
+const fresh = (s: Step): Step => {
+  const { part, ...rest } = s.part ?? s;
+  return { ...rest };
+};
+
+/**
+ * Back: restart the current step from now. In its first 5 seconds, go to the
+ * step before instead. The done part stays in the plan, so the ride clock and
+ * the chart keep one time line.
+ */
+export function backStep(w: Workout, t: number): boolean {
+  const at = stepAt(w, t);
+  if (!at) return false;
+  const cur = w.steps[at.index];
+  const done = Math.floor(t - at.start);
+  const replay = [fresh(cur)];
+  if (done < 5) {
+    // The step before, skipping the bits left by earlier Back presses on this same step.
+    let i = at.index - 1;
+    while (i >= 0 && w.steps[i].part && sameStep(fresh(w.steps[i]), fresh(cur))) i--;
+    if (i >= 0) replay.unshift(fresh(w.steps[i]));
+  }
+  w.steps.splice(at.index, 1, ...cutAt(cur, done), ...replay);
+  return true;
 }
 
 /** A sample session, to preview the workout view with ?sim&workout. */
@@ -131,6 +190,8 @@ export function renderBlockList(w: Workout, elapsed: number): HTMLOListElement {
   const list = document.createElement('ol');
   list.className = 'blocks';
   for (const b of blocks(w)) {
+    // Bits left by Next or Back are on the chart; the written plan stays clean.
+    if (b.steps.every((st) => st.part)) continue;
     const end = b.start + b.repSeconds * b.reps;
     const li = document.createElement('li');
     const text = document.createElement('span');

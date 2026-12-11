@@ -46,8 +46,16 @@ export class Recorder {
   private ticker: Worker | null = null;
   private onChange: () => void;
 
-  constructor(onChange: () => void) {
+  constructor(onChange: () => void, resumeFrom?: RideData) {
     this.onChange = onChange;
+    // Continuing an unfinished ride: its samples stay, the clock carries on from there
+    // on the next pedal stroke.
+    if (resumeFrom) {
+      this.data = resumeFrom;
+      this.activeMs = resumeFrom.samples.length * 1000;
+      this.sawPower = resumeFrom.samples.some((s) => s.power !== null);
+      if (resumeFrom.samples.length) this.state = 'autopaused';
+    }
   }
 
   begin(): void {
@@ -177,4 +185,19 @@ export function loadDraft(): RideData | null {
 
 export function clearDraft(): void {
   localStorage.removeItem(DRAFT_KEY);
+  localStorage.removeItem(DRAFT_PLAN_KEY);
+}
+
+// The workout of the ride under way, so an unfinished ride can be continued with it.
+const DRAFT_PLAN_KEY = 'trainic.draftPlan';
+export function saveDraftPlan(plan: unknown): void {
+  if (plan) localStorage.setItem(DRAFT_PLAN_KEY, JSON.stringify(plan));
+  else localStorage.removeItem(DRAFT_PLAN_KEY);
+}
+export function loadDraftPlan<T>(): T | null {
+  try {
+    return JSON.parse(localStorage.getItem(DRAFT_PLAN_KEY) ?? 'null');
+  } catch {
+    return null;
+  }
 }

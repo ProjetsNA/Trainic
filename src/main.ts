@@ -1,16 +1,20 @@
-import './style.css';
 import * as ble from './ble';
 import { getAverage, getReading } from './live';
-import { Recorder, clearDraft, loadDraft, type RideData } from './recorder';
+import { Recorder, clearDraft, loadDraft, loadDraftPlan, saveDraftPlan, type RideData } from './recorder';
 import { hrZone, loadSettings, parseZoneStarts, powerZone, saveSettings, POWER_ZONES } from './settings';
-import { computeStats, formatDuration, type RideStats } from './stats';
+import { bestAverage, computeStats, formatDuration, type RideStats } from './stats';
 import { renderChart, renderPowerCurve, powerCurve } from './chart';
-import { createGauge } from './gauge';
+import { createGauge, createHrGauge } from './gauge';
 import { openMini, closeMini, updateMini } from './mini';
-import { saveRide, downloadFit, loadBestCurve, mergeCurves, saveBestCurve } from './storage';
+import { listRides, saveRide, downloadFit, loadBestCurve, loadYearCurve, mergeCurves, saveBestCurve, addCurveHistory } from './storage';
 import { simEnabled, startSim } from './sim';
-import { readWorkoutFile, workoutFromLink } from './import';
-import { DEMO_WORKOUT, renderBlockList, totalSeconds, type Workout } from './workout';
+import { beep, primeAudio } from './beep';
+import { LIBRARY } from './library';
+import { sendScreen, sharingWasOn, startSharing } from './remote';
+import QRCode from 'qrcode';
+import { curvesFromLink, readWorkoutFile, workoutFromLink } from './import';
+import { calibrate, cancelCalibration, releaseControl, setResistance, setTargetPower } from './control';
+import { DEMO_WORKOUT, backStep, skipStep, stepAt, targetAt, renderBlockList, totalSeconds, type Workout } from './workout';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -20,6 +24,8 @@ let workout: Workout | null = null;
 let wakeLock: WakeLockSentinel | null = null;
 const gauge = createGauge();
 $('gauge-slot').append(gauge.root);
+const hrGauge = createHrGauge();
+$('hr-gauge-slot').append(hrGauge.root);
 
 // ---------- Devices ----------
 
@@ -51,16 +57,59 @@ ble.onStatus(renderDevices);
 function showHome(): void {
   $('home').hidden = false;
   $('ride').hidden = true;
-  $('ftp-label').textContent = String(settings.ftp);
-  $('maxhr-label').textContent = String(settings.maxHr);
-  const draft = loadDraft();
-  if (draft) {
-    showBanner(`You have an unfinished ride (${formatDuration(draft.samples.length)}).`, [
-      ['Save it', () => finishRide(draft)],
-      ['Discard', () => { clearDraft(); hideBanner(); }],
-    ]);
-  }
   renderDevices();
+  renderToday();
+  renderHistory();
+}
+
+// Past rides kept in this browser, newest first, each with its .fit.
+async function renderHistory(): Promise<void> {
+  const rides = await listRides().catch(() => []);
+  const draft = loadDraft();
+  // An unfinished ride (crash, closed tab): continue it, save it as it is, or discard it.
+  $('unfinished').hidden = !draft;
+  $('open-history').classList.toggle('alert', !!draft);
+  $('history-sub').textContent = draft
+    ? `Unfinished ride (${formatDuration(draft.samples.length)}): continue it here`
+    : rides.length ? `${rides.length} ride${rides.length > 1 ? 's' : ''}` : 'Your rides';
+  if (draft) {
+    const text = document.createElement('span');
+    text.textContent = `Unfinished ride · ${formatDuration(draft.samples.length)}`;
+    const btn = (label: string, primary: boolean, fn: () => void) => {
+      const b = document.createElement('button');
+      b.className = primary ? 'choice primary' : 'ghost';
+      b.textContent = label;
+      b.onclick = () => {
+        $<HTMLDialogElement>('history-dialog').close();
+        fn();
+      };
+      return b;
+    };
+    $('unfinished').replaceChildren(
+      text,
+      btn('Continue', true, () => startRide(loadDraftPlan<Workout>(), draft)),
+      btn('Save', false, () => finishRide(draft, loadDraftPlan<Workout>())),
+      btn('Discard', false, () => { clearDraft(); renderHistory(); }),
+    );
+  }
+  $('history-empty').hidden = !!rides.length || !!draft;
+  $('history-list').replaceChildren(...rides.map((r) => {
+    const li = document.createElement('li');
+    const d = new Date(r.id);
+    const what = document.createElement('span');
+    what.className = 'what';
+    what.textContent = `${d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} · ${r.title ?? 'Ride'}`;
+    const nums = document.createElement('span');
+    nums.className = 'nums';
+    nums.textContent = `${formatDuration(r.seconds)}${r.avgPower !== null ? ` · ${Math.round(r.avgPower)} W` : ''}`;
+    const dl = document.createElement('button');
+    dl.className = 'ghost';
+    dl.textContent = '.fit';
+    dl.title = 'Download the .fit again';
+    dl.onclick = () => downloadFit(r);
+    li.append(what, nums, dl);
+    return li;
+  }));
 }
 
 function showBanner(text: string, actions: [string, () => void][] = []): void {
@@ -83,7 +132,6 @@ $('free-ride').onclick = () => startRide(null);
 // Workout: pick (or drop) the file exported from Nolio; the ride starts right away.
 // ?sim&workout skips the file and uses a sample session.
 const demoWorkout = simEnabled() && new URLSearchParams(location.search).has('workout');
-if (demoWorkout) $('workout').innerHTML = `Workout<small>${DEMO_WORKOUT.name} (sample)</small>`;
 
 async function startFromFile(file: File | undefined): Promise<void> {
   if (!file || recorder) return;
@@ -98,23 +146,89 @@ workoutInput.onchange = () => {
   startFromFile(workoutInput.files?.[0]);
   workoutInput.value = '';
 };
+// Best power curves in the link (#pb=...&py=..., from Nolio) become the baselines
+// of the menu's power curve. They are kept, so they leave the link once read.
+const linkedCurves = curvesFromLink(location.hash);
+if (linkedCurves.best || linkedCurves.dated.length) {
+  if (linkedCurves.best) saveBestCurve(linkedCurves.best);
+  addCurveHistory(linkedCurves.dated);
+  for (const d of linkedCurves.dated) saveBestCurve(d.curve); // the all-time best covers them too
+  const rest = new URLSearchParams(location.hash.slice(1));
+  rest.delete('pb');
+  rest.delete('py');
+  history.replaceState(null, '', location.pathname + location.search + (rest.size ? `#${rest}` : ''));
+  showBanner('Best power curves loaded from Nolio.');
+}
 // A workout in the link (#w=...) becomes today's workout: one click to start.
-let linked: Workout | null = null;
+// It is kept for the day, so the tile stays ready, and other open Trainic tabs pick it up.
+const TODAY_KEY = 'trainic.today';
+const localDate = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD
 try {
-  linked = workoutFromLink(location.hash);
+  const w = new URLSearchParams(location.hash.slice(1)).get('w');
+  if (w && workoutFromLink(location.hash)) localStorage.setItem(TODAY_KEY, JSON.stringify({ date: localDate(), w }));
 } catch {
-  showBanner("The workout in this link can't be read. Free ride, or load the file instead.");
+  showBanner("The workout in this link can't be read. Free ride, or pick one in the library.");
 }
-if (linked) {
-  const mins = Math.round(totalSeconds(linked) / 60);
-  $('workout').innerHTML = `Today's workout<small></small>`;
-  $('workout').querySelector('small')!.textContent = `${linked.name} · ${Math.floor(mins / 60)}h${String(mins % 60).padStart(2, '0')}`;
-  $('workout').classList.add('primary');
-  $('free-ride').classList.remove('primary');
-  $('load-file').hidden = false;
+
+function todaysWorkout(): Workout | null {
+  if (demoWorkout) return DEMO_WORKOUT;
+  try {
+    const saved = JSON.parse(localStorage.getItem(TODAY_KEY) ?? 'null') as { date: string; w: string } | null;
+    return saved?.date === localDate() ? workoutFromLink(`#w=${saved.w}`) : null;
+  } catch {
+    return null;
+  }
 }
-$('workout').onclick = () => (demoWorkout ? startRide(DEMO_WORKOUT) : linked ? startRide(linked) : workoutInput.click());
-$('load-file').onclick = () => workoutInput.click();
+
+// Workout of the day: ready to start, or waiting until Claude sends it ("my ride").
+function renderToday(): void {
+  const today = todaysWorkout();
+  const tile = $('today');
+  tile.classList.toggle('primary', !!today);
+  tile.classList.toggle('waiting', !today);
+  $('free-ride').classList.toggle('primary', !today);
+  if (today) {
+    const mins = Math.round(totalSeconds(today) / 60);
+    $('today-sub').textContent = `${today.name} · ${Math.floor(mins / 60)}h${String(mins % 60).padStart(2, '0')}`;
+  } else {
+    $('today-sub').innerHTML = '<span class="spinner"></span>Waiting for today\'s workout. Ask Claude “my ride”.';
+  }
+}
+$('today').onclick = () => {
+  const today = todaysWorkout();
+  if (today) startRide(today);
+};
+window.addEventListener('storage', (e) => e.key === TODAY_KEY && !recorder && renderToday());
+$('workout').onclick = () => openLibrary();
+$('open-history').onclick = () => {
+  renderHistory();
+  $<HTMLDialogElement>('history-dialog').showModal();
+};
+$('history-close').onclick = () => $<HTMLDialogElement>('history-dialog').close();
+
+// Workout library: the built-in sessions (FTP tests included), or a file from Nolio.
+function openLibrary(): void {
+  $('library-list').replaceChildren(...LIBRARY.map(({ workout: w, about }) => {
+    const b = document.createElement('button');
+    b.className = 'lib-item';
+    const title = document.createElement('b');
+    title.textContent = `${w.name} · ${Math.round(totalSeconds(w) / 60)} min`;
+    const small = document.createElement('small');
+    small.textContent = about;
+    b.append(title, small);
+    b.onclick = () => {
+      $<HTMLDialogElement>('library').close();
+      startRide(w);
+    };
+    return b;
+  }));
+  $<HTMLDialogElement>('library').showModal();
+}
+$('from-file').onclick = () => {
+  $<HTMLDialogElement>('library').close();
+  workoutInput.click();
+};
+$('library-close').onclick = () => $<HTMLDialogElement>('library').close();
 document.addEventListener('dragover', (e) => {
   if (!recorder) e.preventDefault();
 });
@@ -128,9 +242,55 @@ const openSettings = () => {
   $<HTMLInputElement>('ftp').value = String(settings.ftp);
   $<HTMLInputElement>('maxhr').value = String(settings.maxHr);
   $<HTMLInputElement>('hrzones').value = settings.hrZoneStarts.join(', ');
+  $<HTMLInputElement>('resistance').value = String(settings.resistance);
+  $<HTMLInputElement>('hrgauge').checked = settings.hrGauge;
+  $('resistance-value').textContent = String(settings.resistance);
   $<HTMLDialogElement>('settings').showModal();
 };
 $('open-settings').onclick = openSettings;
+
+// Phone screen: a QR code to open the live numbers on the phone.
+const screenStatus = (text: string) => ($('screen-status').textContent = text);
+async function openScreen(): Promise<void> {
+  $<HTMLDialogElement>('screen-dialog').showModal();
+  screenStatus('Getting ready…');
+  try {
+    const link = await startSharing(screenStatus);
+    const canvas = document.createElement('canvas');
+    await QRCode.toCanvas(canvas, link, { width: 240, margin: 1 });
+    $('screen-qr').replaceChildren(canvas);
+  } catch (err) {
+    screenStatus(`Couldn't start the phone screen (${(err as Error).message ?? err}).`);
+  }
+}
+$('open-screen').onclick = openScreen;
+$('pause-screen').onclick = openScreen;
+$('screen-close').onclick = () => $<HTMLDialogElement>('screen-dialog').close();
+// Shared before: be findable again right away, so the phone reconnects on its own.
+if (sharingWasOn()) startSharing(() => undefined).catch(() => undefined);
+
+// Spin-down calibration, from the Trainer section of the settings.
+const calStatus = (text: string) => ($('cal-status').textContent = text);
+$('calibrate').onclick = () => {
+  calStatus('Starting…');
+  let speedTimer: ReturnType<typeof setInterval> | undefined;
+  calibrate((s) => {
+    clearInterval(speedTimer);
+    if (s.step === 'speedup') {
+      const show = () => calStatus(`Pedal up to ${Math.round(s.high)} km/h (now ${Math.round(getReading('speed') ?? 0)} km/h)`);
+      show();
+      speedTimer = setInterval(show, 500);
+    } else if (s.step === 'coast') calStatus('Stop pedaling and let the flywheel spin down…');
+    else if (s.step === 'done') calStatus('Calibrated ✓');
+    else if (s.step === 'failed') calStatus('Calibration failed. Try again.');
+    else if (s.step === 'unsupported') calStatus("Your trainer calibrates itself: no spin-down needed.");
+    else if (s.step === 'nocontrol') calStatus('Connect the trainer first.');
+  });
+};
+$<HTMLDialogElement>('settings').addEventListener('close', () => {
+  cancelCalibration();
+  calStatus('');
+});
 $('pause-settings').onclick = openSettings;
 
 $<HTMLDialogElement>('settings').addEventListener('close', () => {
@@ -140,26 +300,92 @@ $<HTMLDialogElement>('settings').addEventListener('close', () => {
     ftp: Number($<HTMLInputElement>('ftp').value) || settings.ftp,
     maxHr: Number($<HTMLInputElement>('maxhr').value) || settings.maxHr,
     hrZoneStarts: parseZoneStarts($<HTMLInputElement>('hrzones').value),
+    resistance: Number($<HTMLInputElement>('resistance').value),
+    hrGauge: $<HTMLInputElement>('hrgauge').checked,
   };
   saveSettings(settings);
   if (recorder) renderRecap();
   else showHome();
 });
 
+$<HTMLInputElement>('resistance').oninput = () =>
+  ($('resistance-value').textContent = $<HTMLInputElement>('resistance').value);
+
 // ---------- Ride ----------
 
-function startRide(plan: Workout | null): void {
-  workout = plan;
+// ERG: with a workout, the trainer holds the target power (times the intensity).
+// Outside a target (free ride, free steps, after the plan, ERG off) it uses the resistance setting.
+let ergOn = true;
+let intensity = 1;
+
+function targetWatts(seconds: number): number | null {
+  if (!workout || !ergOn) return null;
+  const at = stepAt(workout, seconds);
+  const t = targetAt(workout, seconds);
+  if (!at || t === null || workout.steps[at.index].free) return null;
+  return (workout.unit === 'ftp' ? t * settings.ftp : t) * intensity;
+}
+
+function driveTrainer(seconds: number): void {
+  const w = targetWatts(seconds);
+  if (w !== null) setTargetPower(w);
+  else setResistance(settings.resistance);
+}
+
+// Two beeps around each block change: a small one 3 s before, one on the change.
+let beepedAt = -1;
+function beepForBlocks(t: number): void {
+  if (!workout || t === beepedAt || t === 0) return;
+  beepedAt = t;
+  const at = stepAt(workout, t);
+  if (!at) {
+    if (t === totalSeconds(workout)) beep('now'); // the plan ends
+    return;
+  }
+  if (at.start === t) beep('now');
+  else if (at.start + workout.steps[at.index].seconds - t === 3) beep('soon');
+}
+
+function setIntensity(v: number): void {
+  intensity = Math.min(1.5, Math.max(0.5, Math.round(v * 100) / 100));
+  renderRide();
+}
+$('int-up').onclick = () => setIntensity(intensity + 0.01);
+$('int-down').onclick = () => setIntensity(intensity - 0.01);
+$('erg-toggle').onclick = () => {
+  ergOn = !ergOn;
+  renderRide();
+};
+function moveInPlan(move: (w: Workout, t: number) => boolean): void {
+  if (recorder && workout && move(workout, recorder.movingSeconds)) {
+    liveStatsAt = -1; // redraw the plan now
+    saveDraftPlan(workout);
+    renderRide();
+  }
+}
+$('skip').onclick = () => moveInPlan(skipStep);
+$('back').onclick = () => moveInPlan(backStep);
+
+function startRide(plan: Workout | null, resumeFrom?: RideData): void {
+  // A copy: skipping a step edits the plan for this ride only.
+  workout = plan && { ...plan, steps: plan.steps.map((st) => ({ ...st })) };
+  saveDraftPlan(workout);
+  ergOn = true;
+  intensity = 1;
+  beepedAt = -1;
+  lastHr = null;
+  primeAudio();
   hideBanner();
   $('home').hidden = true;
   $('ride').hidden = false;
-  recorder = new Recorder(renderRide);
+  recorder = new Recorder(renderRide, resumeFrom);
   recorder.begin();
   navigator.wakeLock?.request('screen').then((l) => (wakeLock = l)).catch(() => undefined);
   renderDevices();
   renderRide();
 }
 
+let lastHr: number | null = null;
 const n = (v: number | null) => (v === null ? '--' : String(Math.round(v)));
 
 let liveStats: RideStats | null = null;
@@ -178,9 +404,14 @@ function renderRide(): void {
     liveStats = computeStats(recorder.data.samples, settings);
     liveStatsAt = seconds;
     $('live-chart').replaceChildren(renderChart(recorder.data.samples, settings, workout));
+    beepForBlocks(seconds);
     if (workout) {
       const left = Math.max(0, totalSeconds(workout) - seconds);
-      $('workout-line').textContent = `${workout.name} · ${formatDuration(left)} left`;
+      const target = targetWatts(seconds);
+      // After the plan, the ride carries on as a free ride until you quit.
+      $('workout-line').textContent = left === 0
+        ? `${workout.name} · done · free ride`
+        : `${workout.name} · ${formatDuration(left)} left${target !== null ? ` · target ${Math.round(target)} W` : ''}`;
       $('block-list').replaceChildren(renderBlockList(workout, seconds));
     }
     $('plan').classList.toggle('empty', !workout);
@@ -188,17 +419,30 @@ function renderRide(): void {
   }
   const st = liveStats!;
   const has = seconds > 0;
+  driveTrainer(seconds);
+  $('erg-row').hidden = !workout;
+  $('erg-toggle').textContent = ergOn ? 'ERG on' : 'ERG off';
+  $('erg-toggle').classList.toggle('on', ergOn);
+  $('intensity').textContent = `${Math.round(intensity * 100)}%`;
 
   gauge.update(power, settings);
   $('time').textContent = formatDuration(seconds);
-  $('hr').textContent = n(hr);
-  const hz = hr === null ? null : hrZone(hr, settings);
-  $('hr-zone').textContent = hz ? `· Z${hz.n}` : '';
+  // HR dropout: keep the last value, greyed out, until the strap is back.
+  if (hr !== null) lastHr = hr;
+  const hrShown = hr ?? lastHr;
+  $('hr').textContent = n(hrShown);
+  $('hr-box').classList.toggle('stale', hr === null && lastHr !== null);
+  // HR zones on: a small gauge coloured by zone, in place of the plain number.
+  $('hr-gauge-slot').hidden = !settings.hrGauge;
+  $('hr').hidden = $('hr-label').hidden = settings.hrGauge;
+  if (settings.hrGauge) hrGauge.update(hrShown, settings);
   $('cadence').textContent = n(cadence);
-  $('power-sub').textContent = has ? `avg ${n(st.avgPower)} · NP ${n(st.np)} · max ${n(st.maxPower)}` : '';
-  $('hr-sub').textContent = has && st.avgHr !== null ? `avg ${n(st.avgHr)} · max ${n(st.maxHr)}` : '';
-  $('cadence-sub').textContent = has && st.avgCadence !== null ? `avg ${n(st.avgCadence)} · max ${n(st.maxCadence)}` : '';
+  // Session numbers, bare: average / NP / max for power, average / max for HR and cadence.
+  $('power-sub').textContent = has ? `${n(st.avgPower)} / ${n(st.np)} / ${n(st.maxPower)}` : '';
+  $('hr-sub').textContent = has && st.avgHr !== null ? `${n(st.avgHr)} / ${n(st.maxHr)}` : '';
+  $('cadence-sub').textContent = has && st.avgCadence !== null ? `${n(st.avgCadence)} / ${n(st.maxCadence)}` : '';
   $('hint').hidden = recorder.state !== 'waiting';
+  $('time-sub').textContent = has ? `${st.distanceKm.toFixed(1)} km · TSS ${n(st.tss)}` : '';
 
   const paused = recorder.state === 'paused' || recorder.state === 'autopaused';
   $('pause-sign').hidden = !paused;
@@ -208,6 +452,19 @@ function renderRide(): void {
   if (showMenu && ($('recap').hidden || liveStatsAt !== recapAt)) renderRecap();
   $('recap').hidden = !showMenu;
   $('pause-sign').classList.toggle('over-menu', showMenu);
+
+  const at = workout ? stepAt(workout, seconds) : null;
+  const blockEl = $('block-list').querySelector('.current');
+  sendScreen({
+    power,
+    hr: hrShown,
+    cadence,
+    time: formatDuration(seconds),
+    zoneColor: power === null ? null : powerZone(power, settings).color,
+    paused,
+    line: workout ? $('workout-line').textContent ?? '' : '',
+    block: at && blockEl ? (blockEl.textContent ?? '').replace(/(\d+:\d\d left)/, ' · $1') : '',
+  });
 
   updateMini({
     power,
@@ -241,7 +498,7 @@ function renderRecap(): void {
   // Leave the curve alone while the pointer is reading it.
   if (!$('chart').matches(':hover')) {
     const ride = powerCurve(recorder.data.samples);
-    $('chart').replaceChildren(renderPowerCurve(ride, mergeCurves(loadBestCurve(), ride)));
+    $('chart').replaceChildren(renderPowerCurve(ride, mergeCurves(loadBestCurve(), ride), mergeCurves(loadYearCurve(), ride)));
   }
   $('pause-blocks').hidden = !workout;
   if (workout) $('pause-blocks').replaceChildren(renderBlockList(workout, recorder.movingSeconds));
@@ -293,8 +550,9 @@ const SHORT_RIDE_S = 300;
 function quit(save: boolean): void {
   if (!recorder) return;
   const data = recorder.end();
+  const plan = workout;
   endRide();
-  if (save) finishRide(data);
+  if (save) finishRide(data, plan);
 }
 
 $('finish').onclick = () => {
@@ -316,6 +574,12 @@ document.addEventListener('keydown', (e) => {
   } else if (e.code === 'Space' && !(e.target instanceof HTMLInputElement)) {
     e.preventDefault();
     togglePause();
+  } else if (workout && (e.code === 'ArrowUp' || e.code === 'ArrowDown')) {
+    e.preventDefault();
+    setIntensity(intensity + (e.code === 'ArrowUp' ? 0.01 : -0.01));
+  } else if (workout && (e.code === 'ArrowRight' || e.code === 'ArrowLeft')) {
+    e.preventDefault();
+    moveInPlan(e.code === 'ArrowRight' ? skipStep : backStep);
   }
 });
 
@@ -332,6 +596,7 @@ $('fullscreen').onclick = () => {
 $('mini').onclick = () => openMini().catch((err) => alert(`The mini window needs Chrome 116 or later. (${err.message})`));
 
 function endRide(): void {
+  releaseControl();
   recorder = null;
   menuOpen = false;
   workout = null;
@@ -344,7 +609,7 @@ function endRide(): void {
   showHome();
 }
 
-async function finishRide(data: RideData): Promise<void> {
+async function finishRide(data: RideData, plan: Workout | null = null): Promise<void> {
   if (data.samples.length < 5) {
     clearDraft();
     showBanner('That ride was too short to save.');
@@ -356,15 +621,45 @@ async function finishRide(data: RideData): Promise<void> {
   const pad = (x: number) => String(x).padStart(2, '0');
   const name = `Trainic ${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())} ${pad(start.getHours())}h${pad(start.getMinutes())}`;
   const fit = buildFit(data, stats, settings);
-  saveBestCurve(powerCurve(data.samples));
-  const ride = { id: start.toISOString(), name, fit, seconds: stats.seconds, avgPower: stats.avgPower, uploaded: false };
+  const curve = powerCurve(data.samples);
+  saveBestCurve(curve);
+  addCurveHistory([{ date: new Date().toISOString().slice(0, 10), curve }]);
+  const ride = { id: start.toISOString(), name, title: plan?.name ?? (data.samples.length ? 'Free ride' : 'Ride'), fit, seconds: stats.seconds, avgPower: stats.avgPower, uploaded: false };
   await saveRide(ride).catch((err) => console.warn('Could not keep the ride in the browser', err));
   clearDraft();
   downloadFit(ride);
+  renderHistory();
+  const ftp = plan?.test ? ftpFromTest(plan.test, data) : null;
+  if (ftp) {
+    showBanner(`Test done: your FTP is about ${ftp} W (now ${settings.ftp} W).`, [
+      [`Use ${ftp} W`, () => {
+        settings = { ...settings, ftp };
+        saveSettings(settings);
+        hideBanner();
+      }],
+      ['Download .fit again', () => downloadFit(ride)],
+    ]);
+    return;
+  }
   showBanner(`Ride saved: ${formatDuration(stats.seconds)}, ${Math.round(stats.avgPower ?? 0)} W average.`, [
     ['Download again', () => downloadFit(ride)],
   ]);
 }
+
+/** Ramp test: 75% of the best minute. 20 min test: 95% of the best 20 minutes. */
+function ftpFromTest(test: 'ramp' | 'ftp20', data: RideData): number | null {
+  const power = data.samples.map((x) => x.power ?? 0);
+  const best = bestAverage(power, test === 'ramp' ? 60 : 1200);
+  return best ? Math.round(best * (test === 'ramp' ? 0.75 : 0.95)) : null;
+}
+
+// The screen stays awake for the whole ride. Chrome drops the lock when the tab is
+// hidden, so take it again when it comes back.
+document.addEventListener('visibilitychange', () => {
+  if (recorder && document.visibilityState === 'visible' && (!wakeLock || wakeLock.released)) {
+    navigator.wakeLock?.request('screen').then((l) => (wakeLock = l)).catch(() => undefined);
+  }
+});
 
 // Keep the numbers moving even between sensor updates.
 setInterval(() => recorder && renderRide(), 500);
@@ -375,3 +670,8 @@ if (simEnabled()) startSim(settings.ftp);
 else if (!ble.bluetoothAvailable()) $('bt-warning').hidden = false;
 else ble.reconnectRemembered();
 showHome();
+
+// A new workout link opened in this same tab: reload to pick it up (never mid-ride).
+window.addEventListener('hashchange', () => {
+  if (!recorder && /(^#|&)(w|pb|py)=/.test(location.hash)) location.reload();
+});

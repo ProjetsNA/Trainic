@@ -4,6 +4,7 @@
 export interface SavedRide {
   id: string; // start time, ISO
   name: string;
+  title?: string; // workout name, or Free ride
   fit: Uint8Array;
   seconds: number;
   avgPower: number | null;
@@ -30,6 +31,17 @@ export async function saveRide(ride: SavedRide): Promise<void> {
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
+}
+
+/** All saved rides, newest first. */
+export async function listRides(): Promise<SavedRide[]> {
+  const db = await open();
+  const all = await new Promise<SavedRide[]>((resolve, reject) => {
+    const req = db.transaction(STORE).objectStore(STORE).getAll();
+    req.onsuccess = () => resolve(req.result as SavedRide[]);
+    req.onerror = () => reject(req.error);
+  });
+  return all.sort((a, b) => (a.id < b.id ? 1 : -1));
 }
 
 export function downloadFit(ride: Pick<SavedRide, 'name' | 'fit'>): void {
@@ -61,4 +73,28 @@ export function mergeCurves(a: Record<number, number> | null, b: Record<number, 
 
 export function saveBestCurve(curve: Record<number, number>): void {
   localStorage.setItem(BEST_KEY, JSON.stringify(mergeCurves(loadBestCurve(), curve)));
+}
+
+// Last 365 days: each ride's curve with its date (Nolio's come as one per month).
+const HISTORY_KEY = 'trainic.curveHistory';
+type Dated = { date: string; curve: Record<number, number> };
+
+const yearAgo = () => new Date(Date.now() - 365 * 86400e3).toISOString().slice(0, 10);
+
+function loadHistory(): Dated[] {
+  try {
+    return JSON.parse(localStorage.getItem(HISTORY_KEY) ?? '[]');
+  } catch {
+    return [];
+  }
+}
+
+export function addCurveHistory(entries: Dated[]): void {
+  const keep = [...loadHistory(), ...entries].filter((e) => e.date >= yearAgo());
+  localStorage.setItem(HISTORY_KEY, JSON.stringify(keep));
+}
+
+export function loadYearCurve(): Record<number, number> | null {
+  const recent = loadHistory().filter((e) => e.date >= yearAgo());
+  return recent.length ? recent.reduce<Record<number, number>>((a, e) => mergeCurves(a, e.curve), {}) : null;
 }
