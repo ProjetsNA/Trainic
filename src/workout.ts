@@ -12,6 +12,25 @@ export interface Step {
   cadence?: [number, number]; // prescribed cadence range in rpm (same twice for one value)
   notes?: { at: number; text: string }[]; // coach notes, seconds into the step
   orig?: number; // index of this step in the plan as it was before any Next or Back
+  k?: number; // intensity applied to this step during the ride (1 = as planned)
+  base?: { from: number; to?: number }; // its targets as planned, before intensity
+}
+
+/** Set a step's targets to its planned ones times `k` (the ride's intensity). */
+export function scaleStep(s: Step, k: number): Step {
+  if (s.free) return s;
+  s.base ??= { from: s.from, to: s.to };
+  s.from = s.base.from * k;
+  if (s.base.to !== undefined) s.to = s.base.to * k;
+  s.k = k;
+  return s;
+}
+
+/** Intensity +/-: the step under way and every one after it follow; done ones keep theirs. */
+export function applyIntensity(w: Workout, t: number, k: number): void {
+  const at = stepAt(w, t);
+  if (!at) return;
+  for (let i = at.index; i < w.steps.length; i++) scaleStep(w.steps[i], k);
 }
 
 export interface Workout {
@@ -110,7 +129,7 @@ export function backStep(w: Workout, t: number): boolean {
   const replay = [fresh(cur)];
   if (done < 5 && w.original && cur.orig !== undefined) {
     // The planned step before this one, even if Next skipped it entirely.
-    if (cur.orig > 0) replay.unshift({ ...w.original[cur.orig - 1], orig: cur.orig - 1 });
+    if (cur.orig > 0) replay.unshift(scaleStep({ ...w.original[cur.orig - 1], orig: cur.orig - 1 }, cur.k ?? 1));
   } else if (done < 5) {
     // The step before, skipping the bits left by earlier Back presses on this same step.
     let i = at.index - 1;

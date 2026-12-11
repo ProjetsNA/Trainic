@@ -16,7 +16,7 @@ import { attachChartHover, refreshChartHover } from './hover';
 import QRCode from 'qrcode';
 import { curvesFromLink, readWorkoutFile, workoutFromLink } from './import';
 import { calibrate, cancelCalibration, releaseControl, setResistance, setTargetPower } from './control';
-import { DEMO_WORKOUT, backStep, blocks, isUnstructured, stepColor, plannedFtpSeries, skipStep, stepAt, stepWatts, targetAt, renderBlockList, totalSeconds, type Workout } from './workout';
+import { DEMO_WORKOUT, applyIntensity, backStep, blocks, scaleStep, isUnstructured, stepColor, plannedFtpSeries, skipStep, stepAt, stepWatts, targetAt, renderBlockList, totalSeconds, type Workout } from './workout';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -403,7 +403,7 @@ function targetWatts(seconds: number): number | null {
   const at = stepAt(workout, seconds);
   const t = targetAt(workout, seconds);
   if (!at || t === null || workout.steps[at.index].free) return null;
-  return (workout.unit === 'ftp' ? t * settings.ftp : t) * intensity;
+  return workout.unit === 'ftp' ? t * settings.ftp : t; // intensity is already in the steps
 }
 
 // Soft start: from a standstill (start of the ride, after a pause or a stop), the
@@ -448,6 +448,11 @@ function beepForBlocks(t: number): void {
 
 function setIntensity(v: number): void {
   intensity = Math.min(1.5, Math.max(0.5, Math.round(v * 100) / 100));
+  if (recorder && workout) {
+    applyIntensity(workout, recorder.movingSeconds, intensity);
+    liveStatsAt = -1; // redraw the plan now
+    saveDraftPlan(workout);
+  }
   renderRide();
 }
 $('int-up').onclick = () => setIntensity(intensity + 0.01);
@@ -483,7 +488,8 @@ function startRide(plan: Workout | null, resumeFrom?: RideData): void {
   if (workout && !workout.original) workout.original = plan!.steps.map((st) => ({ ...st }));
   saveDraftPlan(workout ?? freePlan);
   ergOn = false;
-  intensity = 1;
+  // A resumed ride picks up the intensity it had.
+  intensity = (workout && resumeFrom && stepAt(workout, resumeFrom.samples.length) && workout.steps[stepAt(workout, resumeFrom.samples.length)!.index].k) || 1;
   beepedAt = -1;
   lastHr = null;
   primeAudio();
@@ -622,9 +628,12 @@ function blockProgress(w: Workout, t: number): BlockProgress | null {
     const j = w.original ? s.orig : i;
     if (j !== undefined && i < at.index && j !== o) ridden.set(j, Math.max(ridden.get(j) ?? 0, s.seconds));
   });
+  // Colours follow the intensity: the current one from here on, the one ridden before.
+  const kOf = new Map<number, number>();
+  w.steps.forEach((s, i) => { const j = w.original ? s.orig : i; if (j !== undefined && i < at.index && s.k) kOf.set(j, s.k); });
   const segs = plan.steps.slice(first, first + n).map((s, i) => ({
     flex: s.seconds,
-    color: stepColor(plan, s, settings),
+    color: stepColor(plan, w.original ? scaleStep({ ...s, base: undefined }, first + i >= o ? (step.k ?? 1) : (kOf.get(first + i) ?? step.k ?? 1)) : s, settings),
     fill: first + i === o ? Math.min(1, (t - stepStart) / s.seconds)
       : Math.min(1, (ridden.get(first + i) ?? 0) / s.seconds),
   }));
@@ -632,9 +641,9 @@ function blockProgress(w: Workout, t: number): BlockProgress | null {
   if (!step.free) {
     const k = (t - stepStart) / step.seconds;
     const [a, b] = stepWatts(w, step, settings.ftp);
-    const now = (a + (b - a) * k) * intensity;
+    const now = a + (b - a) * k;
     target = `<b>${Math.round(now)} W</b> · ${Math.round((now / settings.ftp) * 100)}%`;
-    if (b !== a) target += ` <span class="bp-ramp">${b > a ? '↗' : '↘'} ${Math.round(b * intensity)} W</span>`;
+    if (b !== a) target += ` <span class="bp-ramp">${b > a ? '↗' : '↘'} ${Math.round(b)} W</span>`;
   }
   if (step.cadence) {
     const [lo, hi] = step.cadence;
