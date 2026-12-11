@@ -23,6 +23,7 @@ export type RideState = 'waiting' | 'running' | 'autopaused' | 'paused';
 export interface RideData {
   samples: Sample[];
   events: TimerEvent[];
+  laps?: number[]; // free ride: sample index where each lap after the first starts
 }
 
 const AUTOPAUSE_AFTER_MS = 10_000;
@@ -85,6 +86,17 @@ export class Recorder {
     if (this.state === 'paused') this.state = 'autopaused';
     this.idleSince = null;
     this.onChange();
+  }
+
+  /** New lap from now (free ride). Ignored when the current lap hasn't started yet. */
+  lap(): boolean {
+    const at = this.data.samples.length;
+    const laps = (this.data.laps ??= []);
+    if (at === 0 || laps[laps.length - 1] === at) return false;
+    laps.push(at);
+    saveDraft(this.data);
+    this.onChange();
+    return true;
   }
 
   /** Riding time in whole seconds, pauses excluded. */

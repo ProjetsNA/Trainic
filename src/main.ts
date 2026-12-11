@@ -2,19 +2,19 @@ import * as ble from './ble';
 import { getAverage, getReading } from './live';
 import { Recorder, clearDraft, loadDraft, loadDraftPlan, saveDraftPlan, type RideData } from './recorder';
 import { hrZone, loadSettings, parseZoneStarts, powerZone, saveSettings, POWER_ZONES } from './settings';
-import { bestAverage, computeStats, formatDuration, type RideStats } from './stats';
-import { renderChart, renderPowerCurve, powerCurve } from './chart';
+import { bestAverage, computeStats, formatDuration, plannedTss, type RideStats } from './stats';
+import { renderChart, renderPowerCurve, renderWorkoutProfile, powerCurve } from './chart';
 import { createGauge, createHrGauge } from './gauge';
 import { openMini, closeMini, updateMini } from './mini';
 import { listRides, saveRide, downloadFit, loadBestCurve, loadYearCurve, mergeCurves, saveBestCurve, addCurveHistory } from './storage';
 import { simEnabled, startSim } from './sim';
 import { beep, primeAudio } from './beep';
 import { LIBRARY } from './library';
-import { sendScreen, sharingWasOn, startSharing } from './remote';
+import { onPhonePause, sendScreen, sharingWasOn, startSharing } from './remote';
 import QRCode from 'qrcode';
 import { curvesFromLink, readWorkoutFile, workoutFromLink } from './import';
 import { calibrate, cancelCalibration, releaseControl, setResistance, setTargetPower } from './control';
-import { DEMO_WORKOUT, backStep, skipStep, stepAt, targetAt, renderBlockList, totalSeconds, type Workout } from './workout';
+import { DEMO_WORKOUT, backStep, isUnstructured, plannedFtpSeries, skipStep, stepAt, stepWatts, targetAt, renderBlockList, totalSeconds, type Workout } from './workout';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -164,8 +164,12 @@ if (linkedCurves.best || linkedCurves.dated.length) {
 const TODAY_KEY = 'trainic.today';
 const localDate = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD
 try {
-  const w = new URLSearchParams(location.hash.slice(1)).get('w');
+  const q = new URLSearchParams(location.hash.slice(1));
+  const w = q.get('w');
   if (w && workoutFromLink(location.hash)) localStorage.setItem(TODAY_KEY, JSON.stringify({ date: localDate(), w }));
+  // #today=none: Nolio has nothing planned today.
+  else if (q.get('today') === 'none') localStorage.setItem(TODAY_KEY, JSON.stringify({ date: localDate(), none: true }));
+  if (w || q.has('today')) history.replaceState(null, '', location.pathname + location.search);
 } catch {
   showBanner("The workout in this link can't be read. Free ride, or pick one in the library.");
 }
@@ -173,10 +177,20 @@ try {
 function todaysWorkout(): Workout | null {
   if (demoWorkout) return DEMO_WORKOUT;
   try {
-    const saved = JSON.parse(localStorage.getItem(TODAY_KEY) ?? 'null') as { date: string; w: string } | null;
-    return saved?.date === localDate() ? workoutFromLink(`#w=${saved.w}`) : null;
+    const saved = JSON.parse(localStorage.getItem(TODAY_KEY) ?? 'null') as { date: string; w?: string } | null;
+    return saved?.date === localDate() && saved.w ? workoutFromLink(`#w=${saved.w}`) : null;
   } catch {
     return null;
+  }
+}
+
+/** Claude said nothing is planned in Nolio today. */
+function restDay(): boolean {
+  try {
+    const saved = JSON.parse(localStorage.getItem(TODAY_KEY) ?? 'null') as { date: string; none?: boolean } | null;
+    return saved?.date === localDate() && !!saved.none;
+  } catch {
+    return false;
   }
 }
 
@@ -187,12 +201,31 @@ function renderToday(): void {
   tile.classList.toggle('primary', !!today);
   tile.classList.toggle('waiting', !today);
   $('free-ride').classList.toggle('primary', !today);
+  // No steps in Nolio: name and duration only, ridden as a free ride.
+  const structured = !!today && !isUnstructured(today);
+  tile.classList.toggle('has-profile', structured);
   if (today) {
-    const mins = Math.round(totalSeconds(today) / 60);
-    $('today-sub').textContent = `${today.name} · ${Math.floor(mins / 60)}h${String(mins % 60).padStart(2, '0')}`;
+    $('today-sub').textContent = structured ? workoutSummary(today) : `${today.name} · ${formatPlanned(totalSeconds(today))} · free ride`;
+    $('today-profile').replaceChildren(...(structured ? [renderWorkoutProfile(today, settings)] : []));
+  } else if (restDay()) {
+    $('today-sub').textContent = 'Nothing planned today.';
+    $('today-profile').replaceChildren();
   } else {
     $('today-sub').innerHTML = '<span class="spinner"></span>Waiting for today\'s workout. Ask Claude “my ride”.';
+    $('today-profile').replaceChildren();
   }
+}
+
+/** "Sweet spot 3x12 · 1h05 · TSS 72" */
+function formatPlanned(seconds: number): string {
+  const mins = Math.round(seconds / 60);
+  return mins < 60 ? `${mins} min` : `${Math.floor(mins / 60)}h${String(mins % 60).padStart(2, '0')}`;
+}
+
+function workoutSummary(w: Workout): string {
+  const dur = formatPlanned(totalSeconds(w));
+  const tss = plannedTss(plannedFtpSeries(w, settings.ftp));
+  return `${w.name} · ${dur}${tss !== null ? ` · TSS ${tss}` : ''}`;
 }
 $('today').onclick = () => {
   const today = todaysWorkout();
@@ -212,10 +245,10 @@ function openLibrary(): void {
     const b = document.createElement('button');
     b.className = 'lib-item';
     const title = document.createElement('b');
-    title.textContent = `${w.name} · ${Math.round(totalSeconds(w) / 60)} min`;
+    title.textContent = workoutSummary(w);
     const small = document.createElement('small');
     small.textContent = about;
-    b.append(title, small);
+    b.append(title, small, renderWorkoutProfile(w, settings));
     b.onclick = () => {
       $<HTMLDialogElement>('library').close();
       startRide(w);
@@ -268,6 +301,8 @@ $('pause-screen').onclick = openScreen;
 $('screen-close').onclick = () => $<HTMLDialogElement>('screen-dialog').close();
 // Shared before: be findable again right away, so the phone reconnects on its own.
 if (sharingWasOn()) startSharing(() => undefined).catch(() => undefined);
+// A tap on the phone screen pauses or lifts the pause, like the space bar.
+onPhonePause(() => togglePause());
 
 // Spin-down calibration, from the Trainer section of the settings.
 const calStatus = (text: string) => ($('cal-status').textContent = text);
@@ -364,12 +399,22 @@ function moveInPlan(move: (w: Workout, t: number) => boolean): void {
   }
 }
 $('skip').onclick = () => moveInPlan(skipStep);
+// Free ride: laps take the place of Back and Next.
+function newLap(): void {
+  if (recorder && !workout && recorder.lap()) liveStatsAt = -1;
+}
+$('lap').onclick = newLap;
 $('back').onclick = () => moveInPlan(backStep);
 
+// A planned session with no steps: ridden as a free ride (laps and all), under its name.
+let freePlan: Workout | null = null;
+
 function startRide(plan: Workout | null, resumeFrom?: RideData): void {
+  freePlan = plan && isUnstructured(plan) ? plan : null;
+  if (freePlan) plan = null;
   // A copy: skipping a step edits the plan for this ride only.
   workout = plan && { ...plan, steps: plan.steps.map((st) => ({ ...st })) };
-  saveDraftPlan(workout);
+  saveDraftPlan(workout ?? freePlan);
   ergOn = true;
   intensity = 1;
   beepedAt = -1;
@@ -413,8 +458,12 @@ function renderRide(): void {
         ? `${workout.name} · done · free ride`
         : `${workout.name} · ${formatDuration(left)} left${target !== null ? ` · target ${Math.round(target)} W` : ''}`;
       $('block-list').replaceChildren(renderBlockList(workout, seconds));
+    } else {
+      $('block-list').replaceChildren(...renderLaps(recorder.data));
+      const left = freePlan ? Math.max(0, totalSeconds(freePlan) - seconds) : 0;
+      $('workout-line').textContent = !freePlan ? '' : left ? `${freePlan.name} · ${formatDuration(left)} left` : `${freePlan.name} · done`;
     }
-    $('plan').classList.toggle('empty', !workout);
+    $('lap-row').hidden = !!workout;
     $('block-list').querySelector('.current')?.scrollIntoView({ block: 'nearest' });
   }
   const st = liveStats!;
@@ -455,6 +504,14 @@ function renderRide(): void {
 
   const at = workout ? stepAt(workout, seconds) : null;
   const blockEl = $('block-list').querySelector('.current');
+  // Under the clock: how far into the current interval, in its target's colour.
+  const progress = at && workout ? blockProgress(workout, at, seconds) : null;
+  $('block-bar').hidden = !progress;
+  if (progress) {
+    const fill = $('block-bar').firstElementChild as HTMLElement;
+    fill.style.width = `${(progress.frac * 100).toFixed(2)}%`;
+    fill.style.background = progress.color;
+  }
   sendScreen({
     power,
     hr: hrShown,
@@ -464,6 +521,7 @@ function renderRide(): void {
     paused,
     line: workout ? $('workout-line').textContent ?? '' : '',
     block: at && blockEl ? (blockEl.textContent ?? '').replace(/(\d+:\d\d left)/, ' · $1') : '',
+    progress,
   });
 
   updateMini({
@@ -474,6 +532,38 @@ function renderRide(): void {
     zone: power === null ? null : powerZone(power, settings),
     paused,
   });
+}
+
+function blockProgress(w: Workout, at: { index: number; start: number }, t: number): { frac: number; color: string } {
+  const step = w.steps[at.index];
+  const frac = Math.min(1, (t - at.start) / step.seconds);
+  if (step.free) return { frac, color: '#8a8f98' };
+  const [a, b] = stepWatts(w, step, settings.ftp);
+  return { frac, color: powerZone(a + (b - a) * frac, settings).color };
+}
+
+/** Free ride laps: time and average power of each, the one under way highlighted. */
+function renderLaps(data: RideData): HTMLElement[] {
+  const laps = data.laps ?? [];
+  if (!laps.length) return [];
+  const starts = [0, ...laps];
+  const list = document.createElement('ol');
+  list.className = 'blocks laps';
+  starts.forEach((from, i) => {
+    const slice = data.samples.slice(from, starts[i + 1] ?? data.samples.length);
+    const watts = slice.filter((x) => x.power !== null);
+    const avgW = watts.length ? watts.reduce((a, x) => a + (x.power ?? 0), 0) / watts.length : null;
+    const li = document.createElement('li');
+    const name = document.createElement('span');
+    name.textContent = `Lap ${i + 1}`;
+    const nums = document.createElement('span');
+    nums.className = i === starts.length - 1 ? 'block-left' : '';
+    nums.textContent = `${formatDuration(slice.length)}${avgW !== null ? ` · ${Math.round(avgW)} W` : ''}`;
+    li.append(name, nums);
+    if (i === starts.length - 1) li.className = 'current';
+    list.append(li);
+  });
+  return [list];
 }
 
 function renderRecap(): void {
@@ -550,7 +640,7 @@ const SHORT_RIDE_S = 300;
 function quit(save: boolean): void {
   if (!recorder) return;
   const data = recorder.end();
-  const plan = workout;
+  const plan = workout ?? freePlan;
   endRide();
   if (save) finishRide(data, plan);
 }
@@ -580,6 +670,9 @@ document.addEventListener('keydown', (e) => {
   } else if (workout && (e.code === 'ArrowRight' || e.code === 'ArrowLeft')) {
     e.preventDefault();
     moveInPlan(e.code === 'ArrowRight' ? skipStep : backStep);
+  } else if (!workout && e.code === 'KeyL' && !(e.target instanceof HTMLInputElement)) {
+    e.preventDefault();
+    newLap();
   }
 });
 
@@ -600,6 +693,7 @@ function endRide(): void {
   recorder = null;
   menuOpen = false;
   workout = null;
+  freePlan = null;
   liveStatsAt = -1;
   closeMini();
   wakeLock?.release().catch(() => undefined);
@@ -673,5 +767,5 @@ showHome();
 
 // A new workout link opened in this same tab: reload to pick it up (never mid-ride).
 window.addEventListener('hashchange', () => {
-  if (!recorder && /(^#|&)(w|pb|py)=/.test(location.hash)) location.reload();
+  if (!recorder && /(^#|&)(w|pb|py|today)=/.test(location.hash)) location.reload();
 });

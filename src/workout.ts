@@ -22,7 +22,25 @@ export function stepWatts(w: Workout, s: Step, ftp: number): [number, number] {
   return [s.from * k, (s.to ?? s.from) * k];
 }
 
+/** A session with no targets at all (Nolio session without structured steps): ridden as a free ride. */
+export const isUnstructured = (w: Workout): boolean => w.steps.every((s) => s.free);
+
 export const totalSeconds = (w: Workout): number => w.steps.reduce((a, s) => a + s.seconds, 0);
+
+/**
+ * The planned target, second by second, as a fraction of FTP. Free steps have no
+ * target: count them as the effort they usually are (the 20 min test at threshold,
+ * free riding otherwise at an easy 60%).
+ */
+export function plannedFtpSeries(w: Workout, ftp: number): number[] {
+  const out: number[] = [];
+  const freeAs = w.test === 'ftp20' ? 1 : 0.6;
+  for (const s of w.steps) {
+    const [a, b] = s.free ? [freeAs, freeAs] : w.unit === 'ftp' ? [s.from, s.to ?? s.from] : [s.from / ftp, (s.to ?? s.from) / ftp];
+    for (let i = 0; i < s.seconds; i++) out.push(a + ((b - a) * i) / s.seconds);
+  }
+  return out;
+}
 
 /** Target (in the workout's unit) at second `t` of the workout, or null past the end. */
 export function targetAt(w: Workout, t: number): number | null {
