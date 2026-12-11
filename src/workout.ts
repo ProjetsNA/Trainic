@@ -22,6 +22,9 @@ export function stepWatts(w: Workout, s: Step, ftp: number): [number, number] {
   return [s.from * k, (s.to ?? s.from) * k];
 }
 
+/** A session with no targets at all (Nolio session without structured steps): ridden as a free ride. */
+export const isUnstructured = (w: Workout): boolean => w.steps.every((s) => s.free);
+
 export const totalSeconds = (w: Workout): number => w.steps.reduce((a, s) => a + s.seconds, 0);
 
 /**
