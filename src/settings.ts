@@ -9,10 +9,27 @@ export interface Settings {
   resistance: number;
   /** Show heart rate on a small gauge coloured by HR zone, instead of the plain number. */
   hrGauge: boolean;
+  /** Keyboard shortcuts turned off in settings (all on by default). */
+  shortcutsOff: ShortcutId[];
 }
 
+export type ShortcutId = 'pause' | 'menu' | 'fullscreen' | 'mini' | 'intensity' | 'blocks' | 'lap';
+
+/** The ride screen's keyboard shortcuts, as listed in settings. */
+export const SHORTCUTS: { id: ShortcutId; keys: string; what: string }[] = [
+  { id: 'pause', keys: 'Space', what: 'Pause / lift the pause' },
+  { id: 'menu', keys: 'Esc', what: 'Menu' },
+  { id: 'fullscreen', keys: 'F', what: 'Full screen' },
+  { id: 'mini', keys: 'M', what: 'Mini window' },
+  { id: 'intensity', keys: '↑ ↓', what: 'Intensity +1% / −1%' },
+  { id: 'blocks', keys: '← →', what: 'Back / Next block' },
+  { id: 'lap', keys: 'L', what: 'New lap (free ride)' },
+];
+
+export const shortcutOn = (s: Settings, id: ShortcutId): boolean => !s.shortcutsOff.includes(id);
+
 const KEY = 'trainic.settings';
-const DEFAULTS: Settings = { ftp: 250, maxHr: 185, hrZoneStarts: [], resistance: 25, hrGauge: false };
+const DEFAULTS: Settings = { ftp: 250, maxHr: 185, hrZoneStarts: [], resistance: 25, hrGauge: false, shortcutsOff: [] };
 
 export function loadSettings(): Settings {
   try {

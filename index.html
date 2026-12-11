@@ -56,7 +56,14 @@
           <p id="hint" class="hint">Start pedaling to begin</p>
           <p id="time-sub" class="hint"></p>
         </div>
-        <div class="devices" data-devices></div>
+        <div class="head-right">
+          <div class="ride-menu">
+            <button id="mini" class="ghost" title="Small floating window, for watching something else (M)">Mini</button>
+            <button id="fullscreen" class="ghost" title="Full screen (F)">Full screen</button>
+            <button id="menu" class="ghost" title="Menu (Esc). Space bar pauses.">Menu</button>
+          </div>
+          <div class="devices" data-devices></div>
+        </div>
       </header>
       <div class="dash" id="dash">
         <div class="pause-sign" id="pause-sign" hidden><span></span><span></span></div>
@@ -79,12 +86,6 @@
         </div>
       </div>
 
-      <div class="ride-menu">
-        <button id="mini" class="ghost" title="Small floating window, for watching something else">Mini</button>
-        <button id="fullscreen" class="ghost" title="Full screen">Full screen</button>
-        <button id="menu" class="ghost" title="Menu (Esc). Space bar pauses.">Menu</button>
-      </div>
-
       <!-- Full width: the ride so far; with a workout, the whole plan and what's left. -->
       <div class="live-chart" id="live-chart"></div>
 
@@ -92,11 +93,17 @@
       <div id="recap" class="recap" hidden>
         <div class="recap-card">
           <h2 id="recap-title">Paused</h2>
-          <div class="recap-grid" id="recap-grid"></div>
-          <h3 class="cp-title">Critical power</h3>
-          <div class="chart" id="chart"></div>
-          <div id="pause-blocks" class="pause-blocks" hidden></div>
-          <div class="zone-bar" id="zone-bar"></div>
+          <div class="recap-cols">
+            <div class="recap-col">
+              <div class="recap-grid" id="recap-grid"></div>
+              <div class="zone-bar" id="zone-bar"></div>
+              <div id="pause-blocks" class="pause-blocks" hidden></div>
+            </div>
+            <div class="recap-col">
+              <h3 class="cp-title">Critical power</h3>
+              <div class="chart" id="chart"></div>
+            </div>
+          </div>
           <div class="recap-actions" id="pause-actions">
             <button id="resume" class="choice primary">Back to ride</button>
             <button id="finish" class="choice">Quit and save</button>
@@ -151,6 +158,10 @@
             <button type="button" id="calibrate" class="ghost">Calibrate (spin-down)</button>
             <span id="cal-status" class="muted"></span>
           </div>
+        </fieldset>
+        <fieldset>
+          <legend>Keyboard shortcuts</legend>
+          <div id="shortcut-list" class="shortcut-list"></div>
         </fieldset>
         <div class="recap-actions">
           <button value="cancel" class="choice" formnovalidate>Cancel</button>

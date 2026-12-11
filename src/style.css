@@ -89,7 +89,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 @media (max-width: 700px), (max-height: 520px) {
   #ride { padding: 8px 12px; }
   .ride-head { grid-template-columns: 1fr; justify-items: center; }
-  .ride-head .devices, .ride-head .plan, .ride-menu, .side:last-child, .sub, .live-chart { display: none; }
+  .ride-head .devices, .ride-head .plan, .head-right, .side:last-child, .sub, .live-chart { display: none; }
   .time { font-size: clamp(1.4rem, 9vh, 2.6rem); }
   .dash { grid-template-columns: 1fr; gap: 4px; }
   .center { order: -1; }
@@ -173,6 +173,8 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
 .plan #block-list { max-height: 24vh; overflow-y: auto; }
 .time-col { display: flex; flex-direction: column; align-items: center; }
 .ride-head > .devices { justify-self: end; }
+.head-right { justify-self: end; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.head-right .ride-menu { margin: 0; }
 .blocks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: clamp(0.85rem, 1.9vh, 1.1rem); }
 .blocks li { padding: 5px 10px; border-radius: 6px; color: var(--muted); display: flex; justify-content: space-between; gap: 10px; }
 .blocks li.done { opacity: 0.4; text-decoration: line-through; }
@@ -284,3 +286,53 @@ body.mini {
 .phone.paused > :not(.phone-pause) { opacity: 0.3; }
 .phone-pause { position: absolute; }
 .phone-pause span { width: 12vw; height: 40vh; }
+
+/* ---------- Fit any screen: no scrolling on the ride screen or its menu ---------- */
+#ride { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; padding: clamp(8px, 1.6vh, 16px) clamp(12px, 2vw, 24px); }
+#ride .dash { flex: 1 1 0; min-height: 0; align-items: stretch; }
+#ride .side { align-items: center; min-height: 0; }
+#ride .center { min-height: 0; justify-content: center; }
+#gauge-slot { flex: 1 1 0; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; }
+#gauge-slot .gauge { height: 100%; width: auto; max-width: 46vw; max-height: 50vh; }
+.plan #block-list { max-height: clamp(70px, 20vh, 260px); }
+.ride-menu { margin-bottom: clamp(2px, 0.8vh, 8px); }
+.live-chart { flex: 0 0 auto; }
+.live-chart .ride-chart { height: clamp(110px, 28vh, 380px); }
+.metric .value { font-size: clamp(2.4rem, 12vh, 10rem); }
+
+.recap { align-items: center; padding: clamp(8px, 2vh, 20px); }
+.recap-card { width: min(1120px, 100%); max-height: 100%; margin: 0; padding: clamp(12px, 2.4vh, 28px) clamp(16px, 2.4vw, 32px); }
+.recap-card h2 { margin-bottom: clamp(8px, 1.8vh, 20px); }
+.recap-cols { display: grid; grid-template-columns: 1fr 1.25fr; gap: clamp(16px, 2.5vw, 32px); width: 100%; min-height: 0; }
+.recap-col { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.recap-grid { gap: clamp(8px, 1.6vh, 18px) clamp(12px, 1.6vw, 24px); }
+.recap-grid .value { font-size: clamp(1.1rem, 3vh, 1.7rem); }
+.zone-bar { margin: clamp(10px, 2vh, 22px) 0; }
+.recap-col .cp-title { margin-top: 0; }
+.recap-col .chart { margin-top: 0; }
+.pause-blocks { margin-top: 0; max-height: 26vh; overflow-y: auto; }
+.pause-options { margin-top: clamp(8px, 1.6vh, 18px); }
+.recap-actions { margin-top: clamp(4px, 1vh, 10px); }
+@media (max-width: 900px) {
+  .recap { align-items: flex-start; overflow-y: auto; }
+  .recap-cols { grid-template-columns: 1fr; }
+}
+
+/* Dialogs: never taller than the window. */
+dialog { max-height: calc(100dvh - 24px); }
+#library-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; }
+#library .library { width: min(860px, 90vw); }
+
+/* Settings: sections side by side, so it fits a laptop screen. */
+.settings-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; max-height: none; overflow: visible; width: min(820px, 92vw); }
+.settings-form > h2, .settings-form > .recap-actions { grid-column: 1 / -1; }
+.settings-form > .recap-actions { justify-content: flex-end; }
+.shortcut-list { display: flex; flex-direction: column; gap: 8px; }
+.shortcut-list label.check { gap: 10px; }
+kbd { min-width: 3.2em; text-align: center; padding: 2px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; background: var(--bg); font: inherit; font-size: 0.8rem; color: var(--text); }
+
+.shortcut-list { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; }
+.settings-form fieldset { gap: clamp(6px, 1.2vh, 12px); padding: clamp(8px, 1.4vh, 12px) 16px clamp(10px, 1.6vh, 16px); }
+.settings-form { gap: clamp(8px, 1.6vh, 14px); }
+@media (max-height: 720px) { .settings-form small.muted { display: none; } }
+@media (max-height: 700px) { dialog { padding: 14px 20px; } }

@@ -1,7 +1,7 @@
 import * as ble from './ble';
 import { getAverage, getReading } from './live';
 import { Recorder, clearDraft, loadDraft, loadDraftPlan, saveDraftPlan, type RideData } from './recorder';
-import { hrZone, loadSettings, parseZoneStarts, powerZone, saveSettings, POWER_ZONES } from './settings';
+import { hrZone, loadSettings, parseZoneStarts, powerZone, saveSettings, shortcutOn, POWER_ZONES, SHORTCUTS, type ShortcutId } from './settings';
 import { bestAverage, computeStats, formatDuration, plannedTss, type RideStats } from './stats';
 import { renderChart, renderPowerCurve, renderWorkoutProfile, powerCurve } from './chart';
 import { createGauge, createHrGauge } from './gauge';
@@ -278,6 +278,18 @@ const openSettings = () => {
   $<HTMLInputElement>('resistance').value = String(settings.resistance);
   $<HTMLInputElement>('hrgauge').checked = settings.hrGauge;
   $('resistance-value').textContent = String(settings.resistance);
+  $('shortcut-list').replaceChildren(...SHORTCUTS.map(({ id, keys, what }) => {
+    const label = document.createElement('label');
+    label.className = 'check';
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.dataset.shortcut = id;
+    box.checked = shortcutOn(settings, id);
+    const k = document.createElement('kbd');
+    k.textContent = keys;
+    label.append(box, k, what);
+    return label;
+  }));
   $<HTMLDialogElement>('settings').showModal();
 };
 $('open-settings').onclick = openSettings;
@@ -337,6 +349,9 @@ $<HTMLDialogElement>('settings').addEventListener('close', () => {
     hrZoneStarts: parseZoneStarts($<HTMLInputElement>('hrzones').value),
     resistance: Number($<HTMLInputElement>('resistance').value),
     hrGauge: $<HTMLInputElement>('hrgauge').checked,
+    shortcutsOff: [...document.querySelectorAll<HTMLInputElement>('#shortcut-list input')]
+      .filter((b) => !b.checked)
+      .map((b) => b.dataset.shortcut as ShortcutId),
   };
   saveSettings(settings);
   if (recorder) renderRecap();
@@ -350,7 +365,7 @@ $<HTMLInputElement>('resistance').oninput = () =>
 
 // ERG: with a workout, the trainer holds the target power (times the intensity).
 // Outside a target (free ride, free steps, after the plan, ERG off) it uses the resistance setting.
-let ergOn = true;
+let ergOn = false; // off by default: turn it on per ride
 let intensity = 1;
 
 function targetWatts(seconds: number): number | null {
@@ -361,10 +376,30 @@ function targetWatts(seconds: number): number | null {
   return (workout.unit === 'ftp' ? t * settings.ftp : t) * intensity;
 }
 
+// Soft start: from a standstill (start of the ride, after a pause or a stop), the
+// trainer stays at its lightest until you spin above 50 rpm, then eases into the
+// target (ERG from half the target) or the resistance setting over 5 seconds.
+const SOFT_RPM = 50;
+const SOFT_MS = 5000;
+let spinningSince: number | null = null;
+function softStart(): number {
+  const cadence = getReading('cadence') ?? 0;
+  if (recorder?.state !== 'running' || cadence < 20) {
+    spinningSince = null;
+    return 0;
+  }
+  if (spinningSince === null) {
+    if (cadence < SOFT_RPM) return 0;
+    spinningSince = performance.now();
+  }
+  return Math.min(1, (performance.now() - spinningSince) / SOFT_MS);
+}
+
 function driveTrainer(seconds: number): void {
+  const k = softStart();
   const w = targetWatts(seconds);
-  if (w !== null) setTargetPower(w);
-  else setResistance(settings.resistance);
+  if (w !== null && k > 0) setTargetPower(w * (0.5 + 0.5 * k));
+  else setResistance(w !== null ? 0 : settings.resistance * k);
 }
 
 // Two beeps around each block change: a small one 3 s before, one on the change.
@@ -415,7 +450,7 @@ function startRide(plan: Workout | null, resumeFrom?: RideData): void {
   // A copy: skipping a step edits the plan for this ride only.
   workout = plan && { ...plan, steps: plan.steps.map((st) => ({ ...st })) };
   saveDraftPlan(workout ?? freePlan);
-  ergOn = true;
+  ergOn = false;
   intensity = 1;
   beepedAt = -1;
   lastHr = null;
@@ -656,37 +691,43 @@ $('discard').onclick = () => quit(false);
 $('save-anyway').onclick = () => quit(true);
 $('short-back').onclick = () => showShortPrompt(false);
 
+// Keyboard shortcuts on the ride screen; each one can be turned off in settings.
 document.addEventListener('keydown', (e) => {
-  if (!recorder || $<HTMLDialogElement>('settings').open) return;
-  if (e.code === 'Escape') {
+  if (!recorder || document.querySelector('dialog[open]') || e.target instanceof HTMLInputElement) return;
+  if (e.metaKey || e.ctrlKey || e.altKey) return; // leave Cmd+F and friends to the browser
+  const on = (id: ShortcutId) => shortcutOn(settings, id);
+  const act = (fn: () => void) => {
     e.preventDefault();
-    setMenu(!menuOpen);
-  } else if (e.code === 'Space' && !(e.target instanceof HTMLInputElement)) {
-    e.preventDefault();
-    togglePause();
-  } else if (workout && (e.code === 'ArrowUp' || e.code === 'ArrowDown')) {
-    e.preventDefault();
-    setIntensity(intensity + (e.code === 'ArrowUp' ? 0.01 : -0.01));
-  } else if (workout && (e.code === 'ArrowRight' || e.code === 'ArrowLeft')) {
-    e.preventDefault();
-    moveInPlan(e.code === 'ArrowRight' ? skipStep : backStep);
-  } else if (!workout && e.code === 'KeyL' && !(e.target instanceof HTMLInputElement)) {
-    e.preventDefault();
-    newLap();
-  }
+    fn();
+  };
+  if (e.code === 'Escape' && on('menu')) act(() => setMenu(!menuOpen));
+  else if (e.code === 'Space' && on('pause')) act(togglePause);
+  else if (e.code === 'KeyF' && on('fullscreen')) act(toggleFullscreen);
+  else if (e.code === 'KeyM' && on('mini')) act(startMini);
+  else if (workout && on('intensity') && (e.code === 'ArrowUp' || e.code === 'ArrowDown'))
+    act(() => setIntensity(intensity + (e.code === 'ArrowUp' ? 0.01 : -0.01)));
+  else if (workout && on('blocks') && (e.code === 'ArrowRight' || e.code === 'ArrowLeft'))
+    act(() => moveInPlan(e.code === 'ArrowRight' ? skipStep : backStep));
+  else if (!workout && on('lap') && e.code === 'KeyL') act(newLap);
 });
 
-$('fullscreen').onclick = () => {
-  if (document.fullscreenElement) document.exitFullscreen();
-  else
-    document.documentElement
-      .requestFullscreen()
-      // Keep Esc for pause while in full screen (holding Esc still exits).
-      .then(() => (navigator as unknown as { keyboard?: { lock(keys: string[]): Promise<void> } }).keyboard?.lock(['Escape']))
-      .catch(() => undefined);
-};
+function toggleFullscreen(): void {
+  if (document.fullscreenElement) {
+    document.exitFullscreen().catch(() => undefined);
+    return;
+  }
+  document.documentElement
+    .requestFullscreen()
+    // Keep Esc for the menu while in full screen (holding Esc still exits).
+    .then(() => {
+      if (shortcutOn(settings, 'menu')) return (navigator as unknown as { keyboard?: { lock(keys: string[]): Promise<void> } }).keyboard?.lock(['Escape']);
+    })
+    .catch(() => undefined);
+}
+$('fullscreen').onclick = toggleFullscreen;
 
-$('mini').onclick = () => openMini().catch((err) => alert(`The mini window needs Chrome 116 or later. (${err.message})`));
+const startMini = () => openMini().catch((err) => alert(`The mini window needs Chrome 116 or later. (${err.message})`));
+$('mini').onclick = startMini;
 
 function endRide(): void {
   releaseControl();
