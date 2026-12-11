@@ -2,7 +2,7 @@
 
 import { Encoder, Profile, Utils } from '@garmin/fitsdk';
 import type { RideData } from './recorder';
-import type { RideStats } from './stats';
+import { computeStats, type RideStats } from './stats';
 import type { Settings } from './settings';
 
 const fitTime = (ms: number): number => Utils.convertDateToDateTime(new Date(ms));
@@ -72,14 +72,45 @@ export function buildFit(ride: RideData, stats: RideStats, settings: Settings): 
     write(Profile.MesgNum.EVENT, { timestamp: fitTime(events[e].ts), event: 'timer', eventType: events[e].type === 'start' ? 'start' : 'stopAll' });
   }
 
-  write(Profile.MesgNum.LAP, { messageIndex: 0, timestamp: endTime, event: 'lap', eventType: 'stop', ...totals });
+  // Laps (free ride Lap button); without any, the whole ride is one lap.
+  const starts = [0, ...(ride.laps ?? []).filter((i) => i > 0 && i < samples.length)];
+  if (starts.length === 1) {
+    write(Profile.MesgNum.LAP, { messageIndex: 0, timestamp: endTime, event: 'lap', eventType: 'stop', ...totals });
+  } else {
+    starts.forEach((from, i) => {
+      const slice = samples.slice(from, starts[i + 1] ?? samples.length);
+      const st = computeStats(slice, settings);
+      const lapStart = fitTime(slice[0].ts - 1000);
+      const lapEnd = i === starts.length - 1 ? endTime : fitTime(slice[slice.length - 1].ts);
+      write(Profile.MesgNum.LAP, {
+        messageIndex: i,
+        timestamp: lapEnd,
+        event: 'lap',
+        eventType: 'stop',
+        lapTrigger: i === starts.length - 1 ? 'sessionEnd' : 'manual',
+        ...totals,
+        startTime: i === 0 ? startTime : lapStart,
+        totalElapsedTime: lapEnd - (i === 0 ? startTime : lapStart),
+        totalTimerTime: st.seconds,
+        totalDistance: slice[slice.length - 1].dist - (from ? samples[from - 1].dist : 0),
+        avgPower: round(st.avgPower),
+        maxPower: round(st.maxPower),
+        normalizedPower: round(st.np),
+        avgHeartRate: round(st.avgHr),
+        maxHeartRate: round(st.maxHr),
+        avgCadence: round(st.avgCadence),
+        totalWork: Math.round(st.kj * 1000),
+        totalCalories: Math.round(st.kj),
+      });
+    });
+  }
   write(Profile.MesgNum.SESSION, {
     messageIndex: 0,
     timestamp: endTime,
     event: 'session',
     eventType: 'stop',
     firstLapIndex: 0,
-    numLaps: 1,
+    numLaps: starts.length,
     thresholdPower: settings.ftp,
     trainingStressScore: stats.tss ?? undefined,
     intensityFactor: stats.intensity ?? undefined,

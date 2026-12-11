@@ -209,3 +209,31 @@ export function renderPowerCurve(ride: Curve, best: Curve | null, year: Curve | 
   wrap.append(svg, tip);
   return wrap;
 }
+
+// ---------- Workout profile (home card, library) ----------
+
+/** The plan's shape: one bar per step, height by target, coloured by power zone. */
+export function renderWorkoutProfile(workout: Workout, settings: Settings): SVGSVGElement {
+  const PW = 300;
+  const PH = 60;
+  const svg = svgEl('svg', { viewBox: `0 0 ${PW} ${PH}`, preserveAspectRatio: 'none', class: 'profile' });
+  const total = totalSeconds(workout) || 1;
+  const top = Math.max(1.2, ...workout.steps.map((s) => (workout.unit === 'ftp' ? Math.max(s.from, s.to ?? s.from) : Math.max(s.from, s.to ?? s.from) / settings.ftp)));
+  const y = (watts: number) => PH - Math.min(1, watts / (settings.ftp * top)) * (PH - 2);
+  let t = 0;
+  for (const s of workout.steps) {
+    const x0 = (t / total) * PW;
+    const x1 = ((t + s.seconds) / total) * PW;
+    t += s.seconds;
+    if (s.free) {
+      svg.append(svgEl('rect', { x: x0, y: PH * 0.45, width: x1 - x0, height: PH * 0.55, class: 'profile-free' }));
+      continue;
+    }
+    const [a, b] = stepWatts(workout, s, settings.ftp);
+    svg.append(svgEl('polygon', {
+      points: `${x0},${PH} ${x0},${y(a)} ${x1},${y(b)} ${x1},${PH}`,
+      fill: powerZone((a + b) / 2, settings).color,
+    }));
+  }
+  return svg;
+}

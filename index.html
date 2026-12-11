@@ -21,7 +21,7 @@
       <div id="banner" class="banner" hidden></div>
       <div class="tiles">
         <button id="free-ride" class="tile">Free ride<small>Just ride. Everything is recorded.</small></button>
-        <button id="today" class="tile"><span id="today-title">Workout of the day</span><small id="today-sub"></small></button>
+        <button id="today" class="tile"><span id="today-title">Workout of the day</span><small id="today-sub"></small><span id="today-profile" class="tile-profile"></span></button>
         <button id="workout" class="tile">Library<small>FTP tests, workouts, or a .zwo file</small></button>
         <button id="open-history" class="tile">History<small id="history-sub">Your rides</small></button>
         <button id="open-settings" class="tile">Settings<small>FTP, heart rate, trainer</small></button>
@@ -35,7 +35,7 @@
     <section id="ride" class="screen" hidden>
       <header class="ride-head">
         <!-- Top left: the workout plan, in writing (only with a workout). -->
-        <div class="plan empty" id="plan">
+        <div class="plan" id="plan">
           <div class="workout-line" id="workout-line"></div>
           <div class="erg-row" id="erg-row">
             <button id="erg-toggle" class="ghost" title="ERG: the trainer holds the target power">ERG on</button>
@@ -45,10 +45,14 @@
             <button id="back" class="ghost" title="Restart this block, or the one before in its first 5 seconds (arrow left)">‹ Back</button>
             <button id="skip" class="ghost" title="Next block (arrow right)">Next ›</button>
           </div>
+          <div class="erg-row" id="lap-row" hidden>
+            <button id="lap" class="ghost" title="New lap (L)">Lap</button>
+          </div>
           <div id="block-list"></div>
         </div>
         <div class="time-col">
           <div class="time" id="time">0:00</div>
+          <div class="block-bar" id="block-bar" hidden><span></span></div>
           <p id="hint" class="hint">Start pedaling to begin</p>
           <p id="time-sub" class="hint"></p>
         </div>

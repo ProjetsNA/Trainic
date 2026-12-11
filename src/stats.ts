@@ -23,7 +23,7 @@ const values = (samples: Sample[], key: 'power' | 'hr' | 'cadence') =>
   samples.map((s) => s[key]).filter((v): v is number => v !== null);
 
 /** Normalized power: 30 s rolling average, raised to the 4th, averaged, 4th root. */
-function normalizedPower(power: number[]): number | null {
+export function normalizedPower(power: number[]): number | null {
   if (power.length < 30) return null;
   let sum = 0;
   let window = 0;
@@ -91,4 +91,10 @@ export function formatDuration(totalSeconds: number): string {
   const s = Math.floor(totalSeconds % 60);
   const mm = String(m).padStart(h ? 2 : 1, '0');
   return `${h ? `${h}:` : ''}${mm}:${String(s).padStart(2, '0')}`;
+}
+
+/** TSS of a workout done exactly as planned (per-second targets as a fraction of FTP). */
+export function plannedTss(series: number[]): number | null {
+  const np = normalizedPower(series);
+  return np === null ? null : Math.round((series.length * np * np * 100) / 3600);
 }

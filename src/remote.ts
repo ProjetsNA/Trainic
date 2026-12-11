@@ -1,6 +1,6 @@
 // Phone as a second screen. The Mac page and the phone meet through PeerJS's
 // public broker (only to find each other); the numbers then go straight from
-// one to the other over WebRTC. The phone only displays; it controls nothing.
+// one to the other over WebRTC. The phone displays, and a tap on it pauses the ride.
 
 import Peer, { type DataConnection, type PeerOptions } from 'peerjs';
 
@@ -13,6 +13,13 @@ export interface ScreenState {
   paused: boolean;
   line: string; // workout name, time left, target
   block: string; // current block and its time left
+  progress: { frac: number; color: string } | null; // how far into the current interval
+}
+
+let pauseFn: () => void = () => undefined;
+/** What a tap on the phone does (pause / lift the pause). */
+export function onPhonePause(fn: () => void): void {
+  pauseFn = fn;
 }
 
 // ---------- Mac side ----------
@@ -62,6 +69,9 @@ export function startSharing(onStatus: (text: string) => void): Promise<string> 
           if (last) c.send(last);
           report();
         });
+        c.on('data', (msg) => {
+          if ((msg as { cmd?: string })?.cmd === 'pause') pauseFn();
+        });
         c.on('close', () => {
           conns.delete(c);
           report();
@@ -103,7 +113,9 @@ export function runPhoneScreen(id: string, root: HTMLElement): void {
         <div><span data-cad>--</span><small>rpm</small></div>
       </div>
       <div class="phone-time" data-time>0:00</div>
+      <div class="block-bar phone-bar" data-bar hidden><span></span></div>
       <div class="phone-status" data-status>Looking for Trainic on your Mac…</div>
+      <div class="pause-sign phone-pause" data-pause hidden><span></span><span></span></div>
     </div>`;
   const q = (sel: string) => root.querySelector<HTMLElement>(sel)!;
   const fmt = (v: number | null) => (v === null ? '--' : String(Math.round(v)));
@@ -115,16 +127,33 @@ export function runPhoneScreen(id: string, root: HTMLElement): void {
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && keepAwake());
 
   const me = new Peer(brokerOptions());
+  let live: DataConnection | null = null;
+  // Tap anywhere: pause, or lift the pause (the clock restarts on the next pedal stroke).
+  root.addEventListener('click', () => {
+    if (live?.open) live.send({ cmd: 'pause' });
+  });
   const connect = () => {
     const c = me.connect(id, { reliable: true });
-    c.on('open', () => (q('[data-status]').textContent = ''));
+    c.on('open', () => {
+      live = c;
+      q('[data-status]').textContent = '';
+    });
     c.on('data', (raw) => {
       const d = raw as ScreenState;
       q('[data-power]').textContent = fmt(d.power);
       q('[data-power-tile]').style.background = d.zoneColor && !d.paused ? d.zoneColor : '';
       q('[data-hr]').textContent = fmt(d.hr);
       q('[data-cad]').textContent = fmt(d.cadence);
-      q('[data-time]').textContent = d.paused ? `Paused · ${d.time}` : d.time;
+      q('[data-time]').textContent = d.time;
+      q('[data-pause]').hidden = !d.paused;
+      q('.phone').classList.toggle('paused', d.paused);
+      const bar = q('[data-bar]');
+      bar.hidden = !d.progress;
+      if (d.progress) {
+        const fill = bar.firstElementChild as HTMLElement;
+        fill.style.width = `${(d.progress.frac * 100).toFixed(2)}%`;
+        fill.style.background = d.progress.color;
+      }
       q('[data-line]').textContent = d.line;
       q('[data-block]').textContent = d.block;
     });
