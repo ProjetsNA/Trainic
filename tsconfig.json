@@ -7,7 +7,8 @@
     "strict": true,
     "moduleDetection": "force",
     "noEmit": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "types": ["web-bluetooth", "vite/client"]
   },
   "include": ["src"]
 }

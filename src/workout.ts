@@ -1,0 +1,153 @@
+// A structured workout: a list of steps with power targets, in % of FTP or in watts.
+// Synced workouts (Nolio) will be converted into this shape.
+
+export interface Step {
+  seconds: number;
+  from: number; // target at the start of the step, in the workout's unit
+  to?: number; // target at the end, for ramps; same as `from` when missing
+  free?: boolean; // no target (free ride); from/to are 0
+}
+
+export interface Workout {
+  name: string;
+  unit: 'ftp' | 'watts'; // 'ftp': fraction of FTP (1 = 100%); 'watts': absolute
+  steps: Step[];
+}
+
+/** A step's targets in watts. */
+export function stepWatts(w: Workout, s: Step, ftp: number): [number, number] {
+  const k = w.unit === 'ftp' ? ftp : 1;
+  return [s.from * k, (s.to ?? s.from) * k];
+}
+
+export const totalSeconds = (w: Workout): number => w.steps.reduce((a, s) => a + s.seconds, 0);
+
+/** Target (in the workout's unit) at second `t` of the workout, or null past the end. */
+export function targetAt(w: Workout, t: number): number | null {
+  let start = 0;
+  for (const s of w.steps) {
+    if (t < start + s.seconds) {
+      const k = (t - start) / s.seconds;
+      return s.from + ((s.to ?? s.from) - s.from) * k;
+    }
+    start += s.seconds;
+  }
+  return null;
+}
+
+/** A sample session, to preview the workout view with ?sim&workout. */
+export const DEMO_WORKOUT: Workout = {
+  name: '4 x 4 min VO2',
+  unit: 'ftp',
+  steps: [
+    { seconds: 600, from: 0.5, to: 0.7 },
+    { seconds: 60, from: 1 },
+    { seconds: 60, from: 0.5 },
+    ...Array.from({ length: 4 }, () => [
+      { seconds: 240, from: 1.08 },
+      { seconds: 180, from: 0.55 },
+    ]).flat(),
+    { seconds: 600, from: 0.6, to: 0.45 },
+  ],
+};
+
+// ---------- Written version, block by block ----------
+
+/** One line of the written workout: a single step, or a set repeated `reps` times. */
+export interface Block {
+  start: number; // seconds from the start of the workout
+  reps: number;
+  steps: Step[]; // one rep
+  repSeconds: number;
+}
+
+const sameStep = (a: Step, b: Step) =>
+  a.seconds === b.seconds && a.from === b.from && (a.to ?? a.from) === (b.to ?? b.from) && !a.free === !b.free;
+
+/** Longest repeated run of steps starting at `i`. */
+function bestRun(steps: Step[], i: number): { len: number; reps: number } {
+  let best = { len: 1, reps: 1 };
+  for (let len = 1; len <= 4; len++) {
+    let reps = 1;
+    while (i + (reps + 1) * len <= steps.length && steps.slice(i, i + len).every((st, j) => sameStep(st, steps[i + reps * len + j]))) reps++;
+    if (reps > 1 && reps * len > best.reps * best.len) best = { len, reps };
+  }
+  return best;
+}
+
+// A set reads best starting with its hardest step: "2min at 80% / 1min at 50%".
+const startsHard = (steps: Step[], i: number, len: number) =>
+  steps.slice(i, i + len).every((st) => st.from <= steps[i].from);
+
+/** Groups repeated runs of steps, e.g. 5x 2min hard / 1min easy. */
+export function blocks(w: Workout): Block[] {
+  const out: Block[] = [];
+  const steps = w.steps;
+  let i = 0;
+  let start = 0;
+  while (i < steps.length) {
+    let run = bestRun(steps, i);
+    if (run.reps > 1 && !startsHard(steps, i, run.len)) {
+      // Same set shifted by a step may read better; if so, this step stands alone.
+      const next = bestRun(steps, i + 1);
+      if (next.reps > 1 && next.len === run.len && next.reps * next.len >= run.reps * run.len && startsHard(steps, i + 1, next.len)) {
+        run = { len: 1, reps: 1 };
+      }
+    }
+    const rep = steps.slice(i, i + run.len);
+    const repSeconds = rep.reduce((a, st) => a + st.seconds, 0);
+    out.push({ start, reps: run.reps, steps: rep, repSeconds });
+    start += repSeconds * run.reps;
+    i += run.len * run.reps;
+  }
+  return out;
+}
+
+export function formatStepDuration(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  if (!m) return `${s}s`;
+  return s ? `${m}min${String(s).padStart(2, '0')}` : `${m}min`;
+}
+
+function formatTarget(w: Workout, v: number): string {
+  return w.unit === 'ftp' ? `${Math.round(v * 100)}%` : `${Math.round(v)} W`;
+}
+
+function describeStep(w: Workout, s: Step): string {
+  const d = formatStepDuration(s.seconds);
+  if (s.free) return `${d} free ride`;
+  const to = s.to ?? s.from;
+  return to === s.from ? `${d} at ${formatTarget(w, s.from)}` : `${d} from ${formatTarget(w, s.from)} to ${formatTarget(w, to)}`;
+}
+
+export function describeBlock(w: Workout, b: Block): string {
+  const text = b.steps.map((s) => describeStep(w, s)).join(' / ');
+  return b.reps > 1 ? `${b.reps}x ${text}` : text;
+}
+
+/** The written workout as a list, with what's done dimmed and the current block highlighted. */
+export function renderBlockList(w: Workout, elapsed: number): HTMLOListElement {
+  const list = document.createElement('ol');
+  list.className = 'blocks';
+  for (const b of blocks(w)) {
+    const end = b.start + b.repSeconds * b.reps;
+    const li = document.createElement('li');
+    const text = document.createElement('span');
+    text.textContent = describeBlock(w, b);
+    li.append(text);
+    if (elapsed >= end) li.className = 'done';
+    else if (elapsed >= b.start) {
+      li.className = 'current';
+      const info = document.createElement('span');
+      info.className = 'block-left';
+      const rep = Math.floor((elapsed - b.start) / b.repSeconds) + 1;
+      const left = end - elapsed;
+      const m = Math.floor(left / 60);
+      info.textContent = `${b.reps > 1 ? `${rep}/${b.reps} · ` : ''}${m}:${String(left % 60).padStart(2, '0')} left`;
+      li.append(info);
+    }
+    list.append(li);
+  }
+  return list;
+}

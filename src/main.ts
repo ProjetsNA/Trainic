@@ -1,9 +1,377 @@
-// Placeholder: confirms the deploy works and that this browser can reach a trainer.
-const statusEl = document.querySelector<HTMLParagraphElement>('#status')!;
+import './style.css';
+import * as ble from './ble';
+import { getAverage, getReading } from './live';
+import { Recorder, clearDraft, loadDraft, type RideData } from './recorder';
+import { hrZone, loadSettings, parseZoneStarts, powerZone, saveSettings, POWER_ZONES } from './settings';
+import { computeStats, formatDuration, type RideStats } from './stats';
+import { renderChart, renderPowerCurve, powerCurve } from './chart';
+import { createGauge } from './gauge';
+import { openMini, closeMini, updateMini } from './mini';
+import { saveRide, downloadFit, loadBestCurve, mergeCurves, saveBestCurve } from './storage';
+import { simEnabled, startSim } from './sim';
+import { readWorkoutFile, workoutFromLink } from './import';
+import { DEMO_WORKOUT, renderBlockList, totalSeconds, type Workout } from './workout';
 
-const hasBluetooth = 'bluetooth' in navigator;
-const secure = window.isSecureContext;
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
-statusEl.textContent = hasBluetooth && secure
-  ? 'Web Bluetooth is available. Ready to connect a trainer.'
-  : `Web Bluetooth unavailable (bluetooth: ${hasBluetooth}, secure context: ${secure}). Use Chrome over HTTPS.`;
+let settings = loadSettings();
+let recorder: Recorder | null = null;
+let workout: Workout | null = null;
+let wakeLock: WakeLockSentinel | null = null;
+const gauge = createGauge();
+$('gauge-slot').append(gauge.root);
+
+// ---------- Devices ----------
+
+function renderDevices(): void {
+  for (const slot of document.querySelectorAll<HTMLElement>('[data-devices]')) {
+    slot.replaceChildren(...(['trainer', 'hr'] as ble.Kind[]).map(deviceChip));
+  }
+}
+
+function deviceChip(kind: ble.Kind): HTMLElement {
+  const st = simEnabled() ? 'on' : ble.status(kind);
+  const label = kind === 'trainer' ? 'Trainer' : 'Heart rate';
+  const chip = document.createElement('button');
+  chip.className = `chip ${st}`;
+  const name = simEnabled() ? 'Simulated' : ble.deviceName(kind);
+  chip.textContent = st === 'on' ? `${label}: ${name}` : st === 'connecting' ? `${label}: connecting…` : `Connect ${label.toLowerCase()}`;
+  chip.title = st === 'on' ? 'Click to pick another device' : '';
+  chip.onclick = () => {
+    if (simEnabled() || !ble.bluetoothAvailable()) return;
+    ble.pair(kind).catch((err) => console.warn('Pairing cancelled or failed', err));
+  };
+  return chip;
+}
+
+ble.onStatus(renderDevices);
+
+// ---------- Home ----------
+
+function showHome(): void {
+  $('home').hidden = false;
+  $('ride').hidden = true;
+  $('ftp-label').textContent = String(settings.ftp);
+  $('maxhr-label').textContent = String(settings.maxHr);
+  const draft = loadDraft();
+  if (draft) {
+    showBanner(`You have an unfinished ride (${formatDuration(draft.samples.length)}).`, [
+      ['Save it', () => finishRide(draft)],
+      ['Discard', () => { clearDraft(); hideBanner(); }],
+    ]);
+  }
+  renderDevices();
+}
+
+function showBanner(text: string, actions: [string, () => void][] = []): void {
+  const banner = $('banner');
+  const p = document.createElement('span');
+  p.textContent = text;
+  banner.replaceChildren(p, ...actions.map(([label, fn]) => {
+    const b = document.createElement('button');
+    b.className = 'ghost';
+    b.textContent = label;
+    b.onclick = fn;
+    return b;
+  }));
+  banner.hidden = false;
+}
+
+const hideBanner = () => ($('banner').hidden = true);
+
+$('free-ride').onclick = () => startRide(null);
+// Workout: pick (or drop) the file exported from Nolio; the ride starts right away.
+// ?sim&workout skips the file and uses a sample session.
+const demoWorkout = simEnabled() && new URLSearchParams(location.search).has('workout');
+if (demoWorkout) $('workout').innerHTML = `Workout<small>${DEMO_WORKOUT.name} (sample)</small>`;
+
+async function startFromFile(file: File | undefined): Promise<void> {
+  if (!file || recorder) return;
+  try {
+    startRide(await readWorkoutFile(file));
+  } catch (err) {
+    showBanner((err as Error).message);
+  }
+}
+const workoutInput = $<HTMLInputElement>('workout-file');
+workoutInput.onchange = () => {
+  startFromFile(workoutInput.files?.[0]);
+  workoutInput.value = '';
+};
+// A workout in the link (#w=...) becomes today's workout: one click to start.
+let linked: Workout | null = null;
+try {
+  linked = workoutFromLink(location.hash);
+} catch {
+  showBanner("The workout in this link can't be read. Free ride, or load the file instead.");
+}
+if (linked) {
+  const mins = Math.round(totalSeconds(linked) / 60);
+  $('workout').innerHTML = `Today's workout<small></small>`;
+  $('workout').querySelector('small')!.textContent = `${linked.name} · ${Math.floor(mins / 60)}h${String(mins % 60).padStart(2, '0')}`;
+  $('workout').classList.add('primary');
+  $('free-ride').classList.remove('primary');
+  $('load-file').hidden = false;
+}
+$('workout').onclick = () => (demoWorkout ? startRide(DEMO_WORKOUT) : linked ? startRide(linked) : workoutInput.click());
+$('load-file').onclick = () => workoutInput.click();
+document.addEventListener('dragover', (e) => {
+  if (!recorder) e.preventDefault();
+});
+document.addEventListener('drop', (e) => {
+  if (recorder) return;
+  e.preventDefault();
+  startFromFile(e.dataTransfer?.files[0]);
+});
+
+const openSettings = () => {
+  $<HTMLInputElement>('ftp').value = String(settings.ftp);
+  $<HTMLInputElement>('maxhr').value = String(settings.maxHr);
+  $<HTMLInputElement>('hrzones').value = settings.hrZoneStarts.join(', ');
+  $<HTMLDialogElement>('settings').showModal();
+};
+$('open-settings').onclick = openSettings;
+$('pause-settings').onclick = openSettings;
+
+$<HTMLDialogElement>('settings').addEventListener('close', () => {
+  const dialog = $<HTMLDialogElement>('settings');
+  if (dialog.returnValue !== 'save') return;
+  settings = {
+    ftp: Number($<HTMLInputElement>('ftp').value) || settings.ftp,
+    maxHr: Number($<HTMLInputElement>('maxhr').value) || settings.maxHr,
+    hrZoneStarts: parseZoneStarts($<HTMLInputElement>('hrzones').value),
+  };
+  saveSettings(settings);
+  if (recorder) renderRecap();
+  else showHome();
+});
+
+// ---------- Ride ----------
+
+function startRide(plan: Workout | null): void {
+  workout = plan;
+  hideBanner();
+  $('home').hidden = true;
+  $('ride').hidden = false;
+  recorder = new Recorder(renderRide);
+  recorder.begin();
+  navigator.wakeLock?.request('screen').then((l) => (wakeLock = l)).catch(() => undefined);
+  renderDevices();
+  renderRide();
+}
+
+const n = (v: number | null) => (v === null ? '--' : String(Math.round(v)));
+
+let liveStats: RideStats | null = null;
+let liveStatsAt = -1;
+let recapAt = -1;
+let menuOpen = false;
+
+function renderRide(): void {
+  if (!recorder) return;
+  const power = getAverage('power', 3000);
+  const hr = getReading('hr');
+  const cadence = getReading('cadence');
+  const seconds = recorder.movingSeconds;
+  // Session numbers only change once per recorded second.
+  if (liveStatsAt !== seconds) {
+    liveStats = computeStats(recorder.data.samples, settings);
+    liveStatsAt = seconds;
+    $('live-chart').replaceChildren(renderChart(recorder.data.samples, settings, workout));
+    if (workout) {
+      const left = Math.max(0, totalSeconds(workout) - seconds);
+      $('workout-line').textContent = `${workout.name} · ${formatDuration(left)} left`;
+      $('block-list').replaceChildren(renderBlockList(workout, seconds));
+    }
+    $('plan').classList.toggle('empty', !workout);
+    $('block-list').querySelector('.current')?.scrollIntoView({ block: 'nearest' });
+  }
+  const st = liveStats!;
+  const has = seconds > 0;
+
+  gauge.update(power, settings);
+  $('time').textContent = formatDuration(seconds);
+  $('hr').textContent = n(hr);
+  const hz = hr === null ? null : hrZone(hr, settings);
+  $('hr-zone').textContent = hz ? `· Z${hz.n}` : '';
+  $('cadence').textContent = n(cadence);
+  $('power-sub').textContent = has ? `avg ${n(st.avgPower)} · NP ${n(st.np)} · max ${n(st.maxPower)}` : '';
+  $('hr-sub').textContent = has && st.avgHr !== null ? `avg ${n(st.avgHr)} · max ${n(st.maxHr)}` : '';
+  $('cadence-sub').textContent = has && st.avgCadence !== null ? `avg ${n(st.avgCadence)} · max ${n(st.maxCadence)}` : '';
+  $('hint').hidden = recorder.state !== 'waiting';
+
+  const paused = recorder.state === 'paused' || recorder.state === 'autopaused';
+  $('pause-sign').hidden = !paused;
+  $('dash').classList.toggle('paused', paused);
+  // Pause (Space or 10 s auto pause) and the menu are independent: a pause only shows the sign.
+  const showMenu = menuOpen;
+  if (showMenu && ($('recap').hidden || liveStatsAt !== recapAt)) renderRecap();
+  $('recap').hidden = !showMenu;
+  $('pause-sign').classList.toggle('over-menu', showMenu);
+
+  updateMini({
+    power,
+    hr,
+    cadence,
+    time: formatDuration(seconds),
+    zone: power === null ? null : powerZone(power, settings),
+    paused,
+  });
+}
+
+function renderRecap(): void {
+  if (!recorder) return;
+  recapAt = liveStatsAt;
+  const s = computeStats(recorder.data.samples, settings);
+  $('recap-title').textContent =
+    recorder.state === 'autopaused' ? 'Paused · pedal to continue'
+    : recorder.state === 'paused' ? 'Paused · space bar to continue'
+    : 'Recording';
+  const cells: [string, string][] = [
+    ['Time', formatDuration(s.seconds)],
+    ['Avg power', `${n(s.avgPower)} W`],
+    ['Norm. power', `${n(s.np)} W`],
+    ['TSS', n(s.tss)],
+    ['Avg HR', `${n(s.avgHr)} bpm`],
+    ['Max HR', `${n(s.maxHr)} bpm`],
+    ['Avg cadence', `${n(s.avgCadence)} rpm`],
+    ['Work', `${n(s.kj)} kJ`],
+  ];
+  $('recap-grid').replaceChildren(...cells.map(([label, value]) => cell(label, value)));
+  // Leave the curve alone while the pointer is reading it.
+  if (!$('chart').matches(':hover')) {
+    const ride = powerCurve(recorder.data.samples);
+    $('chart').replaceChildren(renderPowerCurve(ride, mergeCurves(loadBestCurve(), ride)));
+  }
+  $('pause-blocks').hidden = !workout;
+  if (workout) $('pause-blocks').replaceChildren(renderBlockList(workout, recorder.movingSeconds));
+  const total = s.zoneSeconds.reduce((a, b) => a + b, 0) || 1;
+  $('zone-bar').replaceChildren(...s.zoneSeconds.map((sec, i) => {
+    const seg = document.createElement('span');
+    seg.style.flexGrow = String(sec / total);
+    seg.style.background = POWER_ZONES[i].color;
+    seg.title = `Z${i + 1}: ${formatDuration(sec)}`;
+    return seg;
+  }));
+  if ($('recap').hidden) showShortPrompt(false);
+}
+
+function cell(label: string, value: string): HTMLElement {
+  const d = document.createElement('div');
+  const l = document.createElement('span');
+  const v = document.createElement('span');
+  l.className = 'label';
+  v.className = 'value';
+  l.textContent = label;
+  v.textContent = value;
+  d.append(l, v);
+  return d;
+}
+
+function showShortPrompt(show: boolean): void {
+  $('pause-actions').hidden = show;
+  $('short-actions').hidden = !show;
+}
+
+function togglePause(): void {
+  if (!recorder) return;
+  if (recorder.state === 'paused') recorder.resume();
+  else recorder.pause();
+}
+
+function setMenu(open: boolean): void {
+  menuOpen = open;
+  if (!open) showShortPrompt(false);
+  renderRide();
+}
+
+$('menu').onclick = () => setMenu(!menuOpen);
+$('resume').onclick = () => setMenu(false);
+
+const SHORT_RIDE_S = 300;
+
+function quit(save: boolean): void {
+  if (!recorder) return;
+  const data = recorder.end();
+  endRide();
+  if (save) finishRide(data);
+}
+
+$('finish').onclick = () => {
+  if (!recorder) return;
+  if (recorder.movingSeconds < SHORT_RIDE_S) {
+    $('short-note').textContent = `Short ride (${formatDuration(recorder.movingSeconds)}). Discard it?`;
+    showShortPrompt(true);
+  } else quit(true);
+};
+$('discard').onclick = () => quit(false);
+$('save-anyway').onclick = () => quit(true);
+$('short-back').onclick = () => showShortPrompt(false);
+
+document.addEventListener('keydown', (e) => {
+  if (!recorder || $<HTMLDialogElement>('settings').open) return;
+  if (e.code === 'Escape') {
+    e.preventDefault();
+    setMenu(!menuOpen);
+  } else if (e.code === 'Space' && !(e.target instanceof HTMLInputElement)) {
+    e.preventDefault();
+    togglePause();
+  }
+});
+
+$('fullscreen').onclick = () => {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else
+    document.documentElement
+      .requestFullscreen()
+      // Keep Esc for pause while in full screen (holding Esc still exits).
+      .then(() => (navigator as unknown as { keyboard?: { lock(keys: string[]): Promise<void> } }).keyboard?.lock(['Escape']))
+      .catch(() => undefined);
+};
+
+$('mini').onclick = () => openMini().catch((err) => alert(`The mini window needs Chrome 116 or later. (${err.message})`));
+
+function endRide(): void {
+  recorder = null;
+  menuOpen = false;
+  workout = null;
+  liveStatsAt = -1;
+  closeMini();
+  wakeLock?.release().catch(() => undefined);
+  wakeLock = null;
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => undefined);
+  $('recap').hidden = true;
+  showHome();
+}
+
+async function finishRide(data: RideData): Promise<void> {
+  if (data.samples.length < 5) {
+    clearDraft();
+    showBanner('That ride was too short to save.');
+    return;
+  }
+  const { buildFit } = await import('./fit'); // loaded only when needed
+  const stats = computeStats(data.samples, settings);
+  const start = new Date(data.samples[0].ts);
+  const pad = (x: number) => String(x).padStart(2, '0');
+  const name = `Trainic ${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())} ${pad(start.getHours())}h${pad(start.getMinutes())}`;
+  const fit = buildFit(data, stats, settings);
+  saveBestCurve(powerCurve(data.samples));
+  const ride = { id: start.toISOString(), name, fit, seconds: stats.seconds, avgPower: stats.avgPower, uploaded: false };
+  await saveRide(ride).catch((err) => console.warn('Could not keep the ride in the browser', err));
+  clearDraft();
+  downloadFit(ride);
+  showBanner(`Ride saved: ${formatDuration(stats.seconds)}, ${Math.round(stats.avgPower ?? 0)} W average.`, [
+    ['Download again', () => downloadFit(ride)],
+  ]);
+}
+
+// Keep the numbers moving even between sensor updates.
+setInterval(() => recorder && renderRide(), 500);
+
+// ---------- Start ----------
+
+if (simEnabled()) startSim(settings.ftp);
+else if (!ble.bluetoothAvailable()) $('bt-warning').hidden = false;
+else ble.reconnectRemembered();
+showHome();

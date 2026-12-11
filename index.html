@@ -3,13 +3,113 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0b0d10" />
     <title>Trainic</title>
   </head>
   <body>
-    <main>
-      <h1>Trainic</h1>
-      <p id="status">Checking Bluetooth support…</p>
-    </main>
+    <!-- Start screen: two choices, nothing else. -->
+    <section id="home" class="screen">
+      <header class="home-head">
+        <h1>Trainic</h1>
+        <button id="open-settings" class="ghost" title="Settings">FTP <span id="ftp-label"></span> W · Max HR <span id="maxhr-label"></span></button>
+      </header>
+      <div class="devices" data-devices></div>
+      <p id="bt-warning" class="warning" hidden>Bluetooth isn't available here. Use Chrome on your Mac.</p>
+      <div id="banner" class="banner" hidden></div>
+      <div class="choices">
+        <button id="free-ride" class="choice primary">Free ride</button>
+        <button id="workout" class="choice">Workout<small>Pick or drop the .zwo exported from Nolio</small></button>
+        <input id="workout-file" type="file" accept=".zwo,.erg,.mrc" hidden />
+      </div>
+      <button id="load-file" class="link" hidden>Load another workout file</button>
+    </section>
+
+    <!-- Ride screen: the big gauge and the numbers around it. -->
+    <section id="ride" class="screen" hidden>
+      <header class="ride-head">
+        <!-- Top left: the workout plan, in writing (only with a workout). -->
+        <div class="plan empty" id="plan">
+          <div class="workout-line" id="workout-line"></div>
+          <div id="block-list"></div>
+        </div>
+        <div class="time-col">
+          <div class="time" id="time">0:00</div>
+          <p id="hint" class="hint">Start pedaling to begin</p>
+        </div>
+        <div class="devices" data-devices></div>
+      </header>
+      <div class="dash" id="dash">
+        <div class="pause-sign" id="pause-sign" hidden><span></span><span></span></div>
+        <div class="side">
+          <div class="metric" id="hr-box">
+            <span class="value" id="hr">--</span><span class="label">bpm <span id="hr-zone"></span></span>
+            <span class="sub" id="hr-sub"></span>
+          </div>
+        </div>
+        <div class="center">
+          <div id="gauge-slot"></div>
+          <span class="sub" id="power-sub"></span>
+        </div>
+        <div class="side">
+          <div class="metric">
+            <span class="value" id="cadence">--</span><span class="label">rpm</span>
+            <span class="sub" id="cadence-sub"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="ride-menu">
+        <button id="mini" class="ghost" title="Small floating window, for watching something else">Mini</button>
+        <button id="fullscreen" class="ghost" title="Full screen">Full screen</button>
+        <button id="menu" class="ghost" title="Menu (Esc). Space bar pauses.">Menu</button>
+      </div>
+
+      <!-- Full width: the ride so far; with a workout, the whole plan and what's left. -->
+      <div class="live-chart" id="live-chart"></div>
+
+      <!-- Menu: Esc or the Menu button, any time; also shown on an auto pause. Recording carries on unless paused. -->
+      <div id="recap" class="recap" hidden>
+        <div class="recap-card">
+          <h2 id="recap-title">Paused</h2>
+          <div class="recap-grid" id="recap-grid"></div>
+          <h3 class="cp-title">Critical power</h3>
+          <div class="chart" id="chart"></div>
+          <div id="pause-blocks" class="pause-blocks" hidden></div>
+          <div class="zone-bar" id="zone-bar"></div>
+          <div class="recap-actions" id="pause-actions">
+            <button id="resume" class="choice primary">Back to ride</button>
+            <button id="finish" class="choice">Quit and save</button>
+          </div>
+          <div class="recap-actions" id="short-actions" hidden>
+            <span class="short-note" id="short-note"></span>
+            <button id="discard" class="choice">Discard</button>
+            <button id="save-anyway" class="choice">Save anyway</button>
+            <button id="short-back" class="ghost">Back</button>
+          </div>
+          <div class="pause-options">
+            <div class="devices" data-devices></div>
+            <button id="pause-settings" class="ghost">FTP and HR settings</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <dialog id="settings">
+      <form method="dialog" class="settings-form">
+        <h2>Settings</h2>
+        <label>FTP (watts) <input id="ftp" type="number" min="50" max="600" required /></label>
+        <label>Max heart rate (bpm) <input id="maxhr" type="number" min="120" max="230" required /></label>
+        <label>Heart rate zones: where Z2, Z3, Z4 and Z5 start (bpm)
+          <input id="hrzones" type="text" inputmode="numeric" placeholder="e.g. 145, 156, 162, 170" />
+          <small class="muted">Copy them from Nolio. Leave empty to use % of max heart rate.</small>
+        </label>
+        <div class="recap-actions">
+          <button value="cancel" class="choice" formnovalidate>Cancel</button>
+          <button value="save" class="choice primary">Save</button>
+        </div>
+      </form>
+    </dialog>
+
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

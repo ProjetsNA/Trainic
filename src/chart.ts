@@ -1,0 +1,208 @@
+// The ride chart: power (coloured by zone), heart rate and cadence on fixed
+// scales. The time axis never moves while you ride: it shows the first hour,
+// and once you pass the end it shifts by 30 min, leaving 30 min of room.
+// With a workout loaded, the whole plan is drawn behind it.
+
+import type { Sample } from './recorder';
+import { powerZone, type Settings } from './settings';
+import { stepWatts, totalSeconds, type Workout } from './workout';
+
+const NS = 'http://www.w3.org/2000/svg';
+const W = 1000;
+const H = 140;
+const BARS = 500; // bars across the chart
+const WINDOW_S = 3600;
+const SHIFT_S = 1800;
+const POWER_TOP = 1.75; // of FTP
+const HR_RANGE = [50, 200];
+const RPM_RANGE = [0, 150];
+
+function svgEl<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>): SVGElementTagNameMap[K] {
+  const node = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+  return node;
+}
+
+/** The time window [start, end] in seconds for a ride `t` seconds long. */
+export function chartWindow(t: number, workout: Workout | null): [number, number] {
+  if (workout) {
+    const total = totalSeconds(workout);
+    if (t <= total) return [0, total];
+  }
+  if (t <= WINDOW_S) return [0, WINDOW_S];
+  const start = Math.ceil((t - WINDOW_S) / SHIFT_S) * SHIFT_S;
+  return [start, start + WINDOW_S];
+}
+
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+export function renderChart(samples: Sample[], settings: Settings, workout: Workout | null = null): SVGSVGElement {
+  const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', class: 'ride-chart' });
+  const [start, end] = chartWindow(samples.length, workout);
+  const span = end - start;
+  const x = (t: number) => ((t - start) / span) * W;
+  const scale = (v: number, [lo, hi]: number[]) => H - clamp((v - lo) / (hi - lo), 0, 1) * (H - 2);
+  const yP = (p: number) => scale(p, [0, settings.ftp * POWER_TOP]);
+
+  // The plan, faint, behind everything.
+  if (workout) {
+    let t = 0;
+    for (const s of workout.steps) {
+      const [a, b] = stepWatts(workout, s, settings.ftp);
+      if (t + s.seconds > start && t < end) {
+        svg.append(svgEl('polygon', {
+          points: `${x(t)},${H} ${x(t)},${yP(a)} ${x(t + s.seconds)},${yP(b)} ${x(t + s.seconds)},${H}`,
+          fill: powerZone((a + b) / 2, settings).color,
+          class: 'plan-step',
+        }));
+      }
+      t += s.seconds;
+    }
+  }
+
+  // Fixed-size buckets aligned to the window, so a recorded bar never changes.
+  const bucket = span / BARS;
+  const hrPts: string[] = [];
+  const rpmPts: string[] = [];
+  for (let b = 0; b < BARS; b++) {
+    const from = Math.floor(start + b * bucket);
+    const to = Math.min(Math.floor(start + (b + 1) * bucket), samples.length);
+    if (from >= samples.length) break;
+    if (to <= from) continue;
+    const slice = samples.slice(from, to);
+    const avg = (key: 'power' | 'hr' | 'cadence') => {
+      const vals = slice.map((s) => s[key]).filter((v): v is number => v !== null);
+      return vals.length ? vals.reduce((a, v) => a + v, 0) / vals.length : null;
+    };
+    const p = avg('power') ?? 0;
+    svg.append(svgEl('rect', {
+      x: x(from), y: yP(p), width: x(to) - x(from) + 0.6, height: H - yP(p),
+      fill: powerZone(p, settings).color, class: 'done-bar',
+    }));
+    const mid = ((x(from) + x(to)) / 2).toFixed(1);
+    const hr = avg('hr');
+    if (hr !== null) hrPts.push(`${mid},${scale(hr, HR_RANGE).toFixed(1)}`);
+    const rpm = avg('cadence');
+    if (rpm !== null) rpmPts.push(`${mid},${scale(rpm, RPM_RANGE).toFixed(1)}`);
+  }
+  if (rpmPts.length > 1) svg.append(svgEl('polyline', { points: rpmPts.join(' '), class: 'rpm-line' }));
+  if (hrPts.length > 1) svg.append(svgEl('polyline', { points: hrPts.join(' '), class: 'hr-line' }));
+
+  if (workout) svg.append(svgEl('line', { x1: x(samples.length), x2: x(samples.length), y1: 0, y2: H, class: 'now-line' }));
+  return svg;
+}
+
+// ---------- Critical power curve (menu) ----------
+
+/** Durations the curve is measured at, in seconds. */
+export const CURVE_DURATIONS = [
+  1, 2, 3, 5, 7, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 300, 420, 600, 900, 1200, 1500, 1800,
+  2400, 3000, 3600, 4500, 5400, 7200, 9000, 10800, 14400,
+];
+
+export type Curve = Record<number, number>; // seconds -> best average watts
+
+export function powerCurve(samples: Sample[]): Curve {
+  const power = samples.map((s) => s.power ?? 0);
+  const curve: Curve = {};
+  for (const d of CURVE_DURATIONS) {
+    if (d > power.length) break;
+    let sum = 0;
+    let best = 0;
+    for (let i = 0; i < power.length; i++) {
+      sum += power[i];
+      if (i >= d) sum -= power[i - d];
+      if (i >= d - 1 && sum > best) best = sum;
+    }
+    curve[d] = best / d;
+  }
+  return curve;
+}
+
+/** Short axis label: 5s, 1m, 20m, 1h. */
+function tickLabel(sec: number): string {
+  if (sec < 60) return `${sec}s`;
+  if (sec < 3600) return `${sec / 60}m`;
+  return `${sec / 3600}h`;
+}
+
+export function formatCurveTime(sec: number): string {
+  if (sec < 60) return `${sec}s`;
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  return h ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`;
+}
+
+const TICKS = [1, 5, 15, 30, 60, 300, 600, 1200, 1800, 3600, 7200, 10800, 14400];
+
+/** This ride's curve (orange) over your all-time best (grey), log time axis, hover for values. */
+export function renderPowerCurve(ride: Curve, best: Curve | null): HTMLElement {
+  const wrap = document.createElement('div');
+  wrap.className = 'cp';
+  const CW = 1000;
+  const CH = 260;
+  const PAD_B = 24;
+  const durations = CURVE_DURATIONS.filter((d) => ride[d] !== undefined || best?.[d] !== undefined);
+  if (!durations.length) {
+    wrap.textContent = 'The power curve appears after a few seconds of riding.';
+    return wrap;
+  }
+  const maxT = Math.max(3600, durations[durations.length - 1]);
+  const lx = (t: number) => (Math.log(t) / Math.log(maxT)) * CW;
+  const top = Math.max(...Object.values(ride), ...Object.values(best ?? {}));
+  const step = top > 600 ? 200 : top > 250 ? 100 : 50;
+  const maxW = Math.ceil((top * 1.1) / step) * step;
+  const y = (w: number) => (CH - PAD_B) - (w / maxW) * (CH - PAD_B - 8);
+
+  const svg = svgEl('svg', { viewBox: `0 0 ${CW} ${CH}`, class: 'cp-svg' });
+  for (let w = step; w < maxW; w += step) {
+    svg.append(svgEl('line', { x1: 0, x2: CW, y1: y(w), y2: y(w), class: 'cp-grid' }));
+    const label = svgEl('text', { x: CW - 4, y: y(w) - 4, class: 'cp-tick', 'text-anchor': 'end' });
+    label.textContent = `${w} W`;
+    svg.append(label);
+  }
+  for (const t of TICKS.filter((t) => t <= maxT)) {
+    svg.append(svgEl('line', { x1: lx(t), x2: lx(t), y1: 0, y2: CH - PAD_B, class: 'cp-grid' }));
+    const label = svgEl('text', { x: lx(t), y: CH - 6, class: 'cp-tick', 'text-anchor': t === 1 ? 'start' : lx(t) > CW - 20 ? 'end' : 'middle' });
+    label.textContent = tickLabel(t);
+    svg.append(label);
+  }
+  const line = (c: Curve, cls: string) => {
+    const pts = CURVE_DURATIONS.filter((d) => c[d] !== undefined).map((d) => `${lx(d).toFixed(1)},${y(c[d]).toFixed(1)}`);
+    if (pts.length > 1) svg.append(svgEl('polyline', { points: pts.join(' '), class: cls }));
+  };
+  if (best) line(best, 'cp-best');
+  line(ride, 'cp-ride');
+
+  const cursor = svgEl('line', { x1: 0, x2: 0, y1: 0, y2: CH - PAD_B, class: 'cp-cursor' });
+  svg.append(cursor);
+  const tip = document.createElement('div');
+  tip.className = 'cp-tip';
+
+  // Show the values at a duration: the longest one this ride has, by default.
+  const show = (d: number) => {
+    cursor.setAttribute('x1', String(lx(d)));
+    cursor.setAttribute('x2', String(lx(d)));
+    const r = ride[d];
+    const b = best?.[d];
+    tip.innerHTML = '';
+    const head = document.createElement('b');
+    head.textContent = formatCurveTime(d);
+    tip.append(head);
+    if (b !== undefined) tip.append(Object.assign(document.createElement('span'), { className: 'cp-tip-best', textContent: `best ${Math.round(b)} W` }));
+    if (r !== undefined) tip.append(Object.assign(document.createElement('span'), { className: 'cp-tip-ride', textContent: `this ride ${Math.round(r)} W` }));
+    tip.style.left = `${(lx(d) / CW) * 100}%`;
+  };
+  const rideDurations = CURVE_DURATIONS.filter((d) => ride[d] !== undefined);
+  show(rideDurations[rideDurations.length - 1] ?? durations[0]);
+  svg.addEventListener('pointermove', (e) => {
+    const rect = svg.getBoundingClientRect();
+    const t = Math.exp(((e.clientX - rect.left) / rect.width) * Math.log(maxT));
+    const nearest = durations.reduce((a, d) => (Math.abs(Math.log(d / t)) < Math.abs(Math.log(a / t)) ? d : a));
+    show(nearest);
+  });
+
+  wrap.append(svg, tip);
+  return wrap;
+}
