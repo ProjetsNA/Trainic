@@ -7,10 +7,12 @@ export interface Settings {
   hrZoneStarts: number[];
   /** Trainer resistance outside ERG, 0-100; 25 is the trainer's usual feel. */
   resistance: number;
+  /** Show heart rate on a small gauge coloured by HR zone, instead of the plain number. */
+  hrGauge: boolean;
 }
 
 const KEY = 'trainic.settings';
-const DEFAULTS: Settings = { ftp: 250, maxHr: 185, hrZoneStarts: [], resistance: 25 };
+const DEFAULTS: Settings = { ftp: 250, maxHr: 185, hrZoneStarts: [], resistance: 25, hrGauge: false };
 
 export function loadSettings(): Settings {
   try {

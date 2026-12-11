@@ -5,7 +5,7 @@ import { Recorder, clearDraft, loadDraft, type RideData } from './recorder';
 import { hrZone, loadSettings, parseZoneStarts, powerZone, saveSettings, POWER_ZONES } from './settings';
 import { bestAverage, computeStats, formatDuration, type RideStats } from './stats';
 import { renderChart, renderPowerCurve, powerCurve } from './chart';
-import { createGauge } from './gauge';
+import { createGauge, createHrGauge } from './gauge';
 import { openMini, closeMini, updateMini } from './mini';
 import { listRides, saveRide, downloadFit, loadBestCurve, loadYearCurve, mergeCurves, saveBestCurve, addCurveHistory } from './storage';
 import { simEnabled, startSim } from './sim';
@@ -23,6 +23,8 @@ let workout: Workout | null = null;
 let wakeLock: WakeLockSentinel | null = null;
 const gauge = createGauge();
 $('gauge-slot').append(gauge.root);
+const hrGauge = createHrGauge();
+$('hr-gauge-slot').append(hrGauge.root);
 
 // ---------- Devices ----------
 
@@ -193,6 +195,7 @@ const openSettings = () => {
   $<HTMLInputElement>('maxhr').value = String(settings.maxHr);
   $<HTMLInputElement>('hrzones').value = settings.hrZoneStarts.join(', ');
   $<HTMLInputElement>('resistance').value = String(settings.resistance);
+  $<HTMLInputElement>('hrgauge').checked = settings.hrGauge;
   $('resistance-value').textContent = String(settings.resistance);
   $<HTMLDialogElement>('settings').showModal();
 };
@@ -207,6 +210,7 @@ $<HTMLDialogElement>('settings').addEventListener('close', () => {
     maxHr: Number($<HTMLInputElement>('maxhr').value) || settings.maxHr,
     hrZoneStarts: parseZoneStarts($<HTMLInputElement>('hrzones').value),
     resistance: Number($<HTMLInputElement>('resistance').value),
+    hrGauge: $<HTMLInputElement>('hrgauge').checked,
   };
   saveSettings(settings);
   if (recorder) renderRecap();
@@ -335,12 +339,15 @@ function renderRide(): void {
   const hrShown = hr ?? lastHr;
   $('hr').textContent = n(hrShown);
   $('hr-box').classList.toggle('stale', hr === null && lastHr !== null);
-  const hz = hr === null ? null : hrZone(hr, settings);
-  $('hr-zone').textContent = hz ? `· Z${hz.n}` : '';
+  // HR zones on: a small gauge coloured by zone, in place of the plain number.
+  $('hr-gauge-slot').hidden = !settings.hrGauge;
+  $('hr').hidden = $('hr-label').hidden = settings.hrGauge;
+  if (settings.hrGauge) hrGauge.update(hrShown, settings);
   $('cadence').textContent = n(cadence);
-  $('power-sub').textContent = has ? `avg ${n(st.avgPower)} · NP ${n(st.np)} · max ${n(st.maxPower)}` : '';
-  $('hr-sub').textContent = has && st.avgHr !== null ? `avg ${n(st.avgHr)} · max ${n(st.maxHr)}` : '';
-  $('cadence-sub').textContent = has && st.avgCadence !== null ? `avg ${n(st.avgCadence)} · max ${n(st.maxCadence)}` : '';
+  // Session numbers, bare: average / NP / max for power, average / max for HR and cadence.
+  $('power-sub').textContent = has ? `${n(st.avgPower)} / ${n(st.np)} / ${n(st.maxPower)}` : '';
+  $('hr-sub').textContent = has && st.avgHr !== null ? `${n(st.avgHr)} / ${n(st.maxHr)}` : '';
+  $('cadence-sub').textContent = has && st.avgCadence !== null ? `${n(st.avgCadence)} / ${n(st.maxCadence)}` : '';
   $('hint').hidden = recorder.state !== 'waiting';
   $('time-sub').textContent = has ? `${st.distanceKm.toFixed(1)} km · TSS ${n(st.tss)}` : '';
 

@@ -79,6 +79,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .center { flex-direction: column; align-items: center; }
 
 .gauge { width: min(50vh, 46vw); height: auto; overflow: visible; }
+.gauge-small { width: min(30vh, 26vw); }
 .gauge-track { fill: none; stroke: var(--line); stroke-width: 14; stroke-linecap: round; }
 .gauge-fill { fill: none; stroke-width: 14; stroke-linecap: round; transition: d 0.4s ease-out; }
 .gauge-band { fill: none; stroke-width: 4; }
@@ -230,3 +231,6 @@ body.mini {
 .history li .what { flex: 1; }
 .history li .nums { color: var(--muted); }
 .metric.stale .value { color: var(--muted); opacity: 0.45; }
+.settings-form label.check { flex-direction: row; align-items: center; gap: 10px; color: var(--text); }
+.settings-form label.check input { width: 18px; height: 18px; accent-color: var(--accent); }
+.metric.stale .gauge { opacity: 0.45; }

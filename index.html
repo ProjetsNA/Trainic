@@ -55,7 +55,8 @@
         <div class="pause-sign" id="pause-sign" hidden><span></span><span></span></div>
         <div class="side">
           <div class="metric" id="hr-box">
-            <span class="value" id="hr">--</span><span class="label">bpm <span id="hr-zone"></span></span>
+            <div id="hr-gauge-slot"></div>
+            <span class="value" id="hr">--</span><span class="label" id="hr-label">bpm</span>
             <span class="sub" id="hr-sub"></span>
           </div>
         </div>
@@ -129,6 +130,7 @@
           <input id="hrzones" type="text" inputmode="numeric" placeholder="e.g. 145, 156, 162, 170" />
           <small class="muted">Copy them from Nolio. Leave empty to use % of max heart rate.</small>
         </label>
+        <label class="check"><input id="hrgauge" type="checkbox" /> Heart rate zones: show heart rate on a gauge</label>
         <div class="recap-actions">
           <button value="cancel" class="choice" formnovalidate>Cancel</button>
           <button value="save" class="choice primary">Save</button>
