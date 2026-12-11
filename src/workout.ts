@@ -11,13 +11,34 @@ export interface Step {
   part?: Step; // the done part of a step cut short by Next or Back: the full step
   cadence?: [number, number]; // prescribed cadence range in rpm (same twice for one value)
   notes?: { at: number; text: string }[]; // coach notes, seconds into the step
+  orig?: number; // index of this step in the plan as it was before any Next or Back
+  k?: number; // intensity applied to this step during the ride (1 = as planned)
+  base?: { from: number; to?: number }; // its targets as planned, before intensity
+}
+
+/** Set a step's targets to its planned ones times `k` (the ride's intensity). */
+export function scaleStep(s: Step, k: number): Step {
+  if (s.free) return s;
+  s.base ??= { from: s.from, to: s.to };
+  s.from = s.base.from * k;
+  if (s.base.to !== undefined) s.to = s.base.to * k;
+  s.k = k;
+  return s;
+}
+
+/** Intensity +/-: the step under way and every one after it follow; done ones keep theirs. */
+export function applyIntensity(w: Workout, t: number, k: number): void {
+  const at = stepAt(w, t);
+  if (!at) return;
+  for (let i = at.index; i < w.steps.length; i++) scaleStep(w.steps[i], k);
 }
 
 export interface Workout {
   name: string;
   unit: 'ftp' | 'watts'; // 'ftp': fraction of FTP (1 = 100%); 'watts': absolute
   steps: Step[];
-  test?: 'ramp' | 'ftp20'; // FTP tests: a new FTP is suggested at the end
+  test?: 'ramp' | 'ftp20' | 'cp5' | 'cpShort'; // FTP tests suggest a new FTP; CP tests show your bests
+  original?: Step[]; // the plan as it was before any Next or Back (set when a ride starts)
 }
 
 /** A step's targets in watts. */
@@ -38,7 +59,7 @@ export const totalSeconds = (w: Workout): number => w.steps.reduce((a, s) => a +
  */
 export function plannedFtpSeries(w: Workout, ftp: number): number[] {
   const out: number[] = [];
-  const freeAs = w.test === 'ftp20' ? 1 : 0.6;
+  const freeAs = w.test === 'ftp20' ? 1 : w.test === 'cp5' ? 1.2 : w.test === 'cpShort' ? 1.5 : 0.6;
   for (const s of w.steps) {
     const [a, b] = s.free ? [freeAs, freeAs] : w.unit === 'ftp' ? [s.from, s.to ?? s.from] : [s.from / ftp, (s.to ?? s.from) / ftp];
     for (let i = 0; i < s.seconds; i++) out.push(a + ((b - a) * i) / s.seconds);
@@ -106,7 +127,10 @@ export function backStep(w: Workout, t: number): boolean {
   const cur = w.steps[at.index];
   const done = Math.floor(t - at.start);
   const replay = [fresh(cur)];
-  if (done < 5) {
+  if (done < 5 && w.original && cur.orig !== undefined) {
+    // The planned step before this one, even if Next skipped it entirely.
+    if (cur.orig > 0) replay.unshift(scaleStep({ ...w.original[cur.orig - 1], orig: cur.orig - 1 }, cur.k ?? 1));
+  } else if (done < 5) {
     // The step before, skipping the bits left by earlier Back presses on this same step.
     let i = at.index - 1;
     while (i >= 0 && w.steps[i].part && sameStep(fresh(w.steps[i]), fresh(cur))) i--;

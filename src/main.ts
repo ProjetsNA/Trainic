@@ -16,7 +16,7 @@ import { attachChartHover, refreshChartHover } from './hover';
 import QRCode from 'qrcode';
 import { curvesFromLink, readWorkoutFile, workoutFromLink } from './import';
 import { calibrate, cancelCalibration, releaseControl, setResistance, setTargetPower } from './control';
-import { DEMO_WORKOUT, backStep, blockPosition, isUnstructured, stepColor, plannedFtpSeries, skipStep, stepAt, stepWatts, targetAt, renderBlockList, totalSeconds, type Workout } from './workout';
+import { DEMO_WORKOUT, applyIntensity, backStep, blocks, scaleStep, isUnstructured, stepColor, plannedFtpSeries, skipStep, stepAt, stepWatts, targetAt, renderBlockList, totalSeconds, type Workout } from './workout';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -163,6 +163,31 @@ if (linkedCurves.best || linkedCurves.dated.length) {
   history.replaceState(null, '', location.pathname + location.search + (rest.size ? `#${rest}` : ''));
   showBanner('Best power curves loaded from Nolio.');
 }
+// Settings from Nolio in the link: #ftp=286&maxhr=200&hrz=145,156,162,170 (Claude reads them
+// from Nolio with "my ride"). Applied straight away; a note says what changed.
+{
+  const q = new URLSearchParams(location.hash.slice(1));
+  const ftp = Number(q.get('ftp'));
+  const maxHr = Number(q.get('maxhr'));
+  const zones = parseZoneStarts(q.get('hrz') ?? '');
+  const next = { ...settings };
+  if (ftp >= 50 && ftp <= 600) next.ftp = Math.round(ftp);
+  if (maxHr >= 120 && maxHr <= 230) next.maxHr = Math.round(maxHr);
+  if (zones.length) next.hrZoneStarts = zones;
+  const changed: string[] = [];
+  if (next.ftp !== settings.ftp) changed.push(`FTP ${settings.ftp} → ${next.ftp} W`);
+  if (next.maxHr !== settings.maxHr) changed.push(`max HR ${settings.maxHr} → ${next.maxHr}`);
+  if (next.hrZoneStarts.join() !== settings.hrZoneStarts.join()) changed.push(`HR zones ${next.hrZoneStarts.join(' / ')}`);
+  if (changed.length) {
+    settings = next;
+    saveSettings(settings);
+    showBanner(`Settings updated from Nolio: ${changed.join(', ')}.`);
+  }
+  for (const k of ['ftp', 'maxhr', 'hrz']) q.delete(k);
+  if (['ftp', 'maxhr', 'hrz'].some((k) => new URLSearchParams(location.hash.slice(1)).has(k))) {
+    history.replaceState(null, '', location.pathname + location.search + (q.size ? `#${q}` : ''));
+  }
+}
 // A workout in the link (#w=...) becomes today's workout: one click to start.
 // It is kept for the day, so the tile stays ready, and other open Trainic tabs pick it up.
 const TODAY_KEY = 'trainic.today';
@@ -215,7 +240,7 @@ function renderToday(): void {
     $('today-sub').textContent = 'Nothing planned today.';
     $('today-profile').replaceChildren();
   } else {
-    $('today-sub').innerHTML = '<span class="spinner"></span>Waiting for today\'s workout. Ask Claude “my ride”.';
+    $('today-sub').textContent = 'Not loaded yet. Ask Claude “my ride”.';
     $('today-profile').replaceChildren();
   }
 }
@@ -252,6 +277,7 @@ function openLibrary(): void {
     title.textContent = workoutSummary(w);
     const small = document.createElement('small');
     small.textContent = about;
+    b.title = about;
     b.append(title, small, renderWorkoutProfile(w, settings));
     b.onclick = () => {
       $<HTMLDialogElement>('library').close();
@@ -377,7 +403,7 @@ function targetWatts(seconds: number): number | null {
   const at = stepAt(workout, seconds);
   const t = targetAt(workout, seconds);
   if (!at || t === null || workout.steps[at.index].free) return null;
-  return (workout.unit === 'ftp' ? t * settings.ftp : t) * intensity;
+  return workout.unit === 'ftp' ? t * settings.ftp : t; // intensity is already in the steps
 }
 
 // Soft start: from a standstill (start of the ride, after a pause or a stop), the
@@ -422,6 +448,11 @@ function beepForBlocks(t: number): void {
 
 function setIntensity(v: number): void {
   intensity = Math.min(1.5, Math.max(0.5, Math.round(v * 100) / 100));
+  if (recorder && workout) {
+    applyIntensity(workout, recorder.movingSeconds, intensity);
+    liveStatsAt = -1; // redraw the plan now
+    saveDraftPlan(workout);
+  }
   renderRide();
 }
 $('int-up').onclick = () => setIntensity(intensity + 0.01);
@@ -452,10 +483,13 @@ function startRide(plan: Workout | null, resumeFrom?: RideData): void {
   freePlan = plan && isUnstructured(plan) ? plan : null;
   if (freePlan) plan = null;
   // A copy: skipping a step edits the plan for this ride only.
-  workout = plan && { ...plan, steps: plan.steps.map((st) => ({ ...st })) };
+  workout = plan && { ...plan, steps: plan.steps.map((st, i) => ({ orig: i, ...st })) };
+  // Keep the plan as written, so the interval bar shows every planned rep whatever Next/Back do.
+  if (workout && !workout.original) workout.original = plan!.steps.map((st) => ({ ...st }));
   saveDraftPlan(workout ?? freePlan);
   ergOn = false;
-  intensity = 1;
+  // A resumed ride picks up the intensity it had.
+  intensity = (workout && resumeFrom && stepAt(workout, resumeFrom.samples.length) && workout.steps[stepAt(workout, resumeFrom.samples.length)!.index].k) || 1;
   beepedAt = -1;
   lastHr = null;
   primeAudio();
@@ -570,23 +604,46 @@ function renderRide(): void {
 }
 
 function blockProgress(w: Workout, t: number): BlockProgress | null {
-  const pos = blockPosition(w, t);
-  if (!pos) return null;
-  const { block, rep, stepIndex, firstIndex, stepStart } = pos;
-  const step = w.steps[stepIndex];
+  const at = stepAt(w, t);
+  if (!at) return null;
+  const step = w.steps[at.index];
+  const stepStart = at.start;
+  const plan: Workout = { ...w, steps: w.original ?? w.steps };
+  const o = w.original && step.orig !== undefined ? step.orig : at.index;
+  // The block of the plan as written that holds this step, and its first step's index there.
+  let first = 0;
+  let block = null as ReturnType<typeof blocks>[number] | null;
+  for (const b of blocks(plan)) {
+    const n = b.steps.length * b.reps;
+    if (o < first + n) { block = b; break; }
+    first += n;
+  }
+  if (!block) return null;
   const n = block.steps.length * block.reps;
-  const segs = w.steps.slice(firstIndex, firstIndex + n).map((s, i) => ({
+  const rep = Math.floor((o - first) / block.steps.length) + 1;
+  // How much of each planned step was ridden: the current go for this step,
+  // the best earlier go for the others. Skipped parts stay dark.
+  const ridden = new Map<number, number>();
+  w.steps.forEach((s, i) => {
+    const j = w.original ? s.orig : i;
+    if (j !== undefined && i < at.index && j !== o) ridden.set(j, Math.max(ridden.get(j) ?? 0, s.seconds));
+  });
+  // Colours follow the intensity: the current one from here on, the one ridden before.
+  const kOf = new Map<number, number>();
+  w.steps.forEach((s, i) => { const j = w.original ? s.orig : i; if (j !== undefined && i < at.index && s.k) kOf.set(j, s.k); });
+  const segs = plan.steps.slice(first, first + n).map((s, i) => ({
     flex: s.seconds,
-    color: stepColor(w, s, settings),
-    fill: firstIndex + i < stepIndex ? 1 : firstIndex + i === stepIndex ? Math.min(1, (t - stepStart) / s.seconds) : 0,
+    color: stepColor(plan, w.original ? scaleStep({ ...s, base: undefined }, first + i >= o ? (step.k ?? 1) : (kOf.get(first + i) ?? step.k ?? 1)) : s, settings),
+    fill: first + i === o ? Math.min(1, (t - stepStart) / s.seconds)
+      : Math.min(1, (ridden.get(first + i) ?? 0) / s.seconds),
   }));
   let target = 'Free ride';
   if (!step.free) {
     const k = (t - stepStart) / step.seconds;
     const [a, b] = stepWatts(w, step, settings.ftp);
-    const now = (a + (b - a) * k) * intensity;
+    const now = a + (b - a) * k;
     target = `<b>${Math.round(now)} W</b> · ${Math.round((now / settings.ftp) * 100)}%`;
-    if (b !== a) target += ` <span class="bp-ramp">${b > a ? '↗' : '↘'} ${Math.round(b * intensity)} W</span>`;
+    if (b !== a) target += ` <span class="bp-ramp">${b > a ? '↗' : '↘'} ${Math.round(b)} W</span>`;
   }
   if (step.cadence) {
     const [lo, hi] = step.cadence;
@@ -683,11 +740,20 @@ function cell(label: string, value: string): HTMLElement {
 
 let feel: number | null = null;
 let rpe: number | null = null;
+/** Effort colours as in Nolio: green at 1, blue at 4, red at 10, blended in between. */
+function rpeColor(i: number): string {
+  const stops: [number, number[]][] = [[1, [34, 197, 94]], [4, [59, 130, 246]], [10, [239, 68, 68]]];
+  const k = i <= 4 ? 0 : 1;
+  const [[a, ca], [b, cb]] = [stops[k], stops[k + 1]];
+  const t = (i - a) / (b - a);
+  return `rgb(${ca.map((c, j) => Math.round(c + (cb[j] - c) * t)).join(', ')})`;
+}
 for (let i = 1; i <= 10; i++) {
   const b = document.createElement('button');
   b.type = 'button';
   b.textContent = String(i);
   b.dataset.rpe = String(i);
+  b.style.setProperty('--rpe', rpeColor(i));
   $('rpe-row').append(b);
 }
 function markDebrief(): void {
@@ -744,18 +810,28 @@ function quit(save: boolean): void {
   if (save) finishRide(data, plan, debrief);
 }
 
-// Quit: the debrief first (skip it by just saving), with Discard for a short ride.
+// Quit: the debrief first, always with Save and Discard. Discard is immediate under
+// 5 min; past that it asks once more on the button itself, so a long ride isn't lost to a misclick.
 $('finish').onclick = () => {
   if (!recorder) return;
-  const short = recorder.movingSeconds < SHORT_RIDE_S;
-  $('short-note').textContent = `Short ride (${formatDuration(recorder.movingSeconds)}). Save it or discard it?`;
-  $('short-note').hidden = !short;
-  $('discard').hidden = !short;
+  resetDiscard();
   showShortPrompt(true);
 };
-$('discard').onclick = () => quit(false);
+function resetDiscard(): void {
+  $('discard').textContent = 'Discard';
+  $('discard').classList.remove('confirm');
+}
+$('discard').onclick = () => {
+  if (!recorder) return;
+  if (recorder.movingSeconds >= SHORT_RIDE_S && !$('discard').classList.contains('confirm')) {
+    $('discard').textContent = `Discard ${formatDuration(recorder.movingSeconds)}? Click again`;
+    $('discard').classList.add('confirm');
+    return;
+  }
+  quit(false);
+};
 $('save-ride').onclick = () => quit(true);
-$('short-back').onclick = () => showShortPrompt(false);
+$('short-back').onclick = () => { resetDiscard(); showShortPrompt(false); };
 
 // Keyboard shortcuts on the ride screen; each one can be turned off in settings.
 document.addEventListener('keydown', (e) => {
@@ -830,7 +906,12 @@ async function finishRide(data: RideData, plan: Workout | null = null, debrief?:
   clearDraft();
   downloadFit(ride);
   renderHistory();
-  const ftp = plan?.test ? ftpFromTest(plan.test, data) : null;
+  const bests = plan?.test === 'cp5' || plan?.test === 'cpShort' ? cpBests(plan.test, data) : null;
+  if (bests) {
+    showBanner(`Test done: ${bests}.`, [['Download .fit again', () => downloadFit(ride)]]);
+    return;
+  }
+  const ftp = plan?.test === 'ramp' || plan?.test === 'ftp20' ? ftpFromTest(plan.test, data) : null;
   if (ftp) {
     showBanner(`Test done: your FTP is about ${ftp} W (now ${settings.ftp} W).`, [
       [`Use ${ftp} W`, () => {
@@ -845,6 +926,17 @@ async function finishRide(data: RideData, plan: Workout | null = null, debrief?:
   showBanner(`Ride saved: ${formatDuration(stats.seconds)}, ${Math.round(stats.avgPower ?? 0)} W average.`, [
     ['Download again', () => downloadFit(ride)],
   ]);
+}
+
+/** CP tests: the best average power over the tested durations. */
+function cpBests(test: 'cp5' | 'cpShort', data: RideData): string | null {
+  const power = data.samples.map((x) => x.power ?? 0);
+  const durations: [number, string][] = test === 'cp5' ? [[300, '5 min']] : [[5, '5 s'], [30, '30 s'], [60, '1 min']];
+  const parts = durations.map(([d, label]) => {
+    const best = bestAverage(power, d);
+    return best ? `best ${label} ${Math.round(best)} W` : null;
+  });
+  return parts.every(Boolean) ? parts.join(' · ') : null;
 }
 
 /** Ramp test: 75% of the best minute. 20 min test: 95% of the best 20 minutes. */
@@ -877,5 +969,5 @@ attachChartHover($('live-chart'), () =>
 
 // A new workout link opened in this same tab: reload to pick it up (never mid-ride).
 window.addEventListener('hashchange', () => {
-  if (!recorder && /(^#|&)(w|pb|py|today)=/.test(location.hash)) location.reload();
+  if (!recorder && /(^#|&)(w|pb|py|today|ftp|maxhr|hrz)=/.test(location.hash)) location.reload();
 });

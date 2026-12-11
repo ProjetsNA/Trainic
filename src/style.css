@@ -192,7 +192,6 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
 .best div { display: flex; flex-direction: column; }
 .best .label { color: var(--muted); font-size: 0.8rem; }
 .best .value { font-size: 1.2rem; font-weight: 700; }
-.short-note { align-self: center; color: var(--muted); }
 .pause-options { display: flex; gap: 10px; align-items: center; justify-content: center; flex-wrap: wrap; margin-top: 18px; }
 
 /* ---------- Mini window ---------- */
@@ -317,8 +316,12 @@ body.mini {
 
 /* Dialogs: never taller than the window. */
 dialog { max-height: calc(100dvh - 24px); }
-#library-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; }
-#library .library { width: min(860px, 90vw); }
+/* All workouts on one screen: columns as wide allows, rows share the height left. */
+#library .library { width: min(1240px, 92vw); max-height: calc(100dvh - 24px - 52px); min-height: 0; }
+#library-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: 8px; flex: 1 1 auto; min-height: 0; }
+#library-list .lib-item { min-height: 0; overflow: hidden; }
+#library-list .lib-item small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+#library-list .lib-item .profile { flex: 1 1 0; min-height: 12px; max-height: 40px; height: auto; }
 
 /* Settings: sections side by side, so it fits a laptop screen. */
 .settings-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; max-height: none; overflow: visible; width: min(820px, 92vw); }
@@ -332,7 +335,7 @@ kbd { min-width: 3.2em; text-align: center; padding: 2px 6px; border: 1px solid 
 .settings-form fieldset { gap: clamp(6px, 1.2vh, 12px); padding: clamp(8px, 1.4vh, 12px) 16px clamp(10px, 1.6vh, 16px); }
 .settings-form { gap: clamp(8px, 1.6vh, 14px); }
 @media (max-height: 720px) { .settings-form small.muted { display: none; } }
-@media (max-height: 700px) { dialog { padding: 14px 20px; } }
+@media (max-height: 700px) { dialog { padding: 14px 20px; } #library .library { max-height: calc(100dvh - 24px - 32px); } }
 
 /* ---------- Block list pills, block progress above the gauge ---------- */
 .blocks { gap: 2px; font-size: clamp(0.78rem, 1.7vh, 1rem); }
@@ -370,11 +373,11 @@ kbd { min-width: 3.2em; text-align: center; padding: 2px 6px; border: 1px solid 
 .feel-row button.on { border-color: #eab308; color: var(--text); }
 .feel-row button.on span { filter: none; opacity: 1; }
 .rpe-row { display: grid; grid-template-columns: repeat(10, 1fr); gap: 6px; }
-.rpe-row button { padding: 8px 0; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; color: var(--muted); font-weight: 700; }
-.rpe-row button.on { background: #f59e0b; border-color: #f59e0b; color: #0b0d10; }
+.rpe-row button { padding: 8px 0; background: var(--bg); border: 2px solid var(--rpe); border-radius: 8px; color: var(--rpe); font-weight: 700; }
+.rpe-row button.on { background: var(--rpe); border-color: var(--rpe); color: #0b0d10; }
 #debrief-note { font: inherit; padding: 8px 10px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 10px; resize: none; }
 .debrief .recap-actions { justify-content: center; }
-.debrief .short-note { margin: 0; text-align: center; }
+.choice.confirm { background: #b91c1c; border-color: #b91c1c; color: #fff; }
 
 /* ---------- Chart hover (design B: bars with a target tick) ---------- */
 
@@ -394,3 +397,4 @@ kbd { min-width: 3.2em; text-align: center; padding: 2px 6px; border: 1px solid 
 .hover-tip .hbar i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; }
 .hover-tip .hbar b { position: absolute; top: -3px; bottom: -3px; width: 2px; background: #fff; }
 .hover-tip .hnote { margin-top: 6px; color: #c9ced6; font-style: italic; }
+@media (max-height: 760px) { #library-list .lib-item small { -webkit-line-clamp: 1; } #library-list .lib-item { padding: 6px 12px; } }
