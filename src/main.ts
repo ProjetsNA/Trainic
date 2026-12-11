@@ -6,7 +6,7 @@ import { bestAverage, computeStats, formatDuration, plannedTss, type RideStats }
 import { renderChart, renderPowerCurve, renderWorkoutProfile, powerCurve } from './chart';
 import { createGauge, createHrGauge } from './gauge';
 import { openMini, closeMini, updateMini } from './mini';
-import { type Debrief, listRides, saveRide, downloadFit, loadBestCurve, loadYearCurve, mergeCurves, saveBestCurve, addCurveHistory } from './storage';
+import { type Debrief, deleteRide, listRides, saveRide, downloadFit, loadBestCurve, loadYearCurve, mergeCurves, saveBestCurve, addCurveHistory } from './storage';
 import { simEnabled, startSim } from './sim';
 import { beep, primeAudio } from './beep';
 import { LIBRARY } from './library';
@@ -111,7 +111,22 @@ async function renderHistory(): Promise<void> {
     dl.textContent = '.fit';
     dl.title = 'Download the .fit again';
     dl.onclick = () => downloadFit(r);
-    li.append(what, nums, dl);
+    // Delete: the X turns red on hover; a first click asks, a second one deletes.
+    const del = document.createElement('button');
+    del.className = 'ghost delete-ride';
+    del.textContent = '×';
+    del.title = 'Delete this ride';
+    del.setAttribute('aria-label', 'Delete this ride');
+    del.onclick = () => {
+      if (!del.classList.contains('confirm')) {
+        del.classList.add('confirm');
+        del.textContent = 'Delete?';
+        return;
+      }
+      deleteRide(r.id).then(renderHistory);
+    };
+    del.onblur = () => { del.classList.remove('confirm'); del.textContent = '×'; };
+    li.append(what, nums, dl, del);
     return li;
   }));
 }
