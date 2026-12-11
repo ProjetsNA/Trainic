@@ -163,6 +163,31 @@ if (linkedCurves.best || linkedCurves.dated.length) {
   history.replaceState(null, '', location.pathname + location.search + (rest.size ? `#${rest}` : ''));
   showBanner('Best power curves loaded from Nolio.');
 }
+// Settings from Nolio in the link: #ftp=286&maxhr=200&hrz=145,156,162,170 (Claude reads them
+// from Nolio with "my ride"). Applied straight away; a note says what changed.
+{
+  const q = new URLSearchParams(location.hash.slice(1));
+  const ftp = Number(q.get('ftp'));
+  const maxHr = Number(q.get('maxhr'));
+  const zones = parseZoneStarts(q.get('hrz') ?? '');
+  const next = { ...settings };
+  if (ftp >= 50 && ftp <= 600) next.ftp = Math.round(ftp);
+  if (maxHr >= 120 && maxHr <= 230) next.maxHr = Math.round(maxHr);
+  if (zones.length) next.hrZoneStarts = zones;
+  const changed: string[] = [];
+  if (next.ftp !== settings.ftp) changed.push(`FTP ${settings.ftp} → ${next.ftp} W`);
+  if (next.maxHr !== settings.maxHr) changed.push(`max HR ${settings.maxHr} → ${next.maxHr}`);
+  if (next.hrZoneStarts.join() !== settings.hrZoneStarts.join()) changed.push(`HR zones ${next.hrZoneStarts.join(' / ')}`);
+  if (changed.length) {
+    settings = next;
+    saveSettings(settings);
+    showBanner(`Settings updated from Nolio: ${changed.join(', ')}.`);
+  }
+  for (const k of ['ftp', 'maxhr', 'hrz']) q.delete(k);
+  if (['ftp', 'maxhr', 'hrz'].some((k) => new URLSearchParams(location.hash.slice(1)).has(k))) {
+    history.replaceState(null, '', location.pathname + location.search + (q.size ? `#${q}` : ''));
+  }
+}
 // A workout in the link (#w=...) becomes today's workout: one click to start.
 // It is kept for the day, so the tile stays ready, and other open Trainic tabs pick it up.
 const TODAY_KEY = 'trainic.today';
@@ -894,5 +919,5 @@ attachChartHover($('live-chart'), () =>
 
 // A new workout link opened in this same tab: reload to pick it up (never mid-ride).
 window.addEventListener('hashchange', () => {
-  if (!recorder && /(^#|&)(w|pb|py|today)=/.test(location.hash)) location.reload();
+  if (!recorder && /(^#|&)(w|pb|py|today|ftp|maxhr|hrz)=/.test(location.hash)) location.reload();
 });
