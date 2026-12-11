@@ -11,7 +11,7 @@ import { saveRide, downloadFit, loadBestCurve, mergeCurves, saveBestCurve } from
 import { simEnabled, startSim } from './sim';
 import { readWorkoutFile, workoutFromLink } from './import';
 import { releaseControl, setResistance, setTargetPower } from './control';
-import { DEMO_WORKOUT, skipStep, stepAt, targetAt, renderBlockList, totalSeconds, type Workout } from './workout';
+import { DEMO_WORKOUT, backStep, skipStep, stepAt, targetAt, renderBlockList, totalSeconds, type Workout } from './workout';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -175,21 +175,23 @@ function driveTrainer(seconds: number): void {
 }
 
 function setIntensity(v: number): void {
-  intensity = Math.min(1.5, Math.max(0.5, Math.round(v * 20) / 20));
+  intensity = Math.min(1.5, Math.max(0.5, Math.round(v * 100) / 100));
   renderRide();
 }
-$('int-up').onclick = () => setIntensity(intensity + 0.05);
-$('int-down').onclick = () => setIntensity(intensity - 0.05);
+$('int-up').onclick = () => setIntensity(intensity + 0.01);
+$('int-down').onclick = () => setIntensity(intensity - 0.01);
 $('erg-toggle').onclick = () => {
   ergOn = !ergOn;
   renderRide();
 };
-$('skip').onclick = () => {
-  if (recorder && workout && skipStep(workout, recorder.movingSeconds)) {
+function moveInPlan(move: (w: Workout, t: number) => boolean): void {
+  if (recorder && workout && move(workout, recorder.movingSeconds)) {
     liveStatsAt = -1; // redraw the plan now
     renderRide();
   }
-};
+}
+$('skip').onclick = () => moveInPlan(skipStep);
+$('back').onclick = () => moveInPlan(backStep);
 
 function startRide(plan: Workout | null): void {
   // A copy: skipping a step edits the plan for this ride only.
@@ -370,7 +372,10 @@ document.addEventListener('keydown', (e) => {
     togglePause();
   } else if (workout && (e.code === 'ArrowUp' || e.code === 'ArrowDown')) {
     e.preventDefault();
-    setIntensity(intensity + (e.code === 'ArrowUp' ? 0.05 : -0.05));
+    setIntensity(intensity + (e.code === 'ArrowUp' ? 0.01 : -0.01));
+  } else if (workout && (e.code === 'ArrowRight' || e.code === 'ArrowLeft')) {
+    e.preventDefault();
+    moveInPlan(e.code === 'ArrowRight' ? skipStep : backStep);
   }
 });
 

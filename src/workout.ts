@@ -6,6 +6,7 @@ export interface Step {
   from: number; // target at the start of the step, in the workout's unit
   to?: number; // target at the end, for ramps; same as `from` when missing
   free?: boolean; // no target (free ride); from/to are 0
+  part?: Step; // the done part of a step cut short by Next or Back: the full step
 }
 
 export interface Workout {
@@ -52,13 +53,43 @@ export function stepAt(w: Workout, t: number): { index: number; start: number } 
 export function skipStep(w: Workout, t: number): boolean {
   const at = stepAt(w, t);
   if (!at) return false;
-  const s = w.steps[at.index];
+  w.steps.splice(at.index, 1, ...cutAt(w.steps[at.index], Math.floor(t - at.start)));
+  return true;
+}
+
+/** The part of step `s` done after `done` seconds (none under a second). */
+function cutAt(s: Step, done: number): Step[] {
+  if (done <= 0) return [];
+  const full = s.part ?? s;
+  const to = s.from + ((s.to ?? s.from) - s.from) * (done / s.seconds);
+  const cut: Step = { ...s, seconds: done, part: full };
+  if (s.to !== undefined && to !== s.from) cut.to = to;
+  return [cut];
+}
+
+const fresh = (s: Step): Step => {
+  const { part, ...rest } = s.part ?? s;
+  return { ...rest };
+};
+
+/**
+ * Back: restart the current step from now. In its first 5 seconds, go to the
+ * step before instead. The done part stays in the plan, so the ride clock and
+ * the chart keep one time line.
+ */
+export function backStep(w: Workout, t: number): boolean {
+  const at = stepAt(w, t);
+  if (!at) return false;
+  const cur = w.steps[at.index];
   const done = Math.floor(t - at.start);
-  if (done <= 0) w.steps.splice(at.index, 1);
-  else {
-    const to = s.from + ((s.to ?? s.from) - s.from) * (done / s.seconds);
-    w.steps[at.index] = to === s.from || s.to === undefined ? { ...s, seconds: done } : { ...s, seconds: done, to };
+  const replay = [fresh(cur)];
+  if (done < 5) {
+    // The step before, skipping the bits left by earlier Back presses on this same step.
+    let i = at.index - 1;
+    while (i >= 0 && w.steps[i].part && sameStep(fresh(w.steps[i]), fresh(cur))) i--;
+    if (i >= 0) replay.unshift(fresh(w.steps[i]));
   }
+  w.steps.splice(at.index, 1, ...cutAt(cur, done), ...replay);
   return true;
 }
 
@@ -158,6 +189,8 @@ export function renderBlockList(w: Workout, elapsed: number): HTMLOListElement {
   const list = document.createElement('ol');
   list.className = 'blocks';
   for (const b of blocks(w)) {
+    // Bits left by Next or Back are on the chart; the written plan stays clean.
+    if (b.steps.every((st) => st.part)) continue;
     const end = b.start + b.repSeconds * b.reps;
     const li = document.createElement('li');
     const text = document.createElement('span');

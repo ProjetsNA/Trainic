@@ -37,11 +37,8 @@ export function createGauge(): Gauge {
   const bands = el('g', {});
   const track = el('path', { d: arc(78, 0, 1), class: 'gauge-track' });
   const fill = el('path', { d: '', class: 'gauge-fill' });
-  const value = el('text', { x: C, y: 108, class: 'gauge-value', 'text-anchor': 'middle' });
-  const unit = el('text', { x: C, y: 124, class: 'gauge-unit', 'text-anchor': 'middle' });
-  const label = el('text', { x: C, y: 146, class: 'gauge-zone', 'text-anchor': 'middle' });
-  root.append(bands, track, fill, value, unit, label);
-  unit.textContent = 'watts';
+  const value = el('text', { x: C, y: 118, class: 'gauge-value', 'text-anchor': 'middle' });
+  root.append(bands, track, fill, value);
 
   let bandsFtp = 0;
   function drawBands(ftp: number) {
@@ -61,7 +58,6 @@ export function createGauge(): Gauge {
       if (bandsFtp !== settings.ftp) drawBands(settings.ftp);
       if (power === null) {
         value.textContent = '--';
-        label.textContent = '';
         fill.setAttribute('d', '');
         return;
       }
@@ -70,8 +66,6 @@ export function createGauge(): Gauge {
       fill.setAttribute('d', frac > 0.002 ? arc(78, 0, frac) : '');
       fill.setAttribute('stroke', zone.color);
       value.textContent = String(Math.round(power));
-      label.textContent = `Z${zone.n} ${zone.name}`;
-      label.setAttribute('fill', zone.color);
     },
   };
 }
