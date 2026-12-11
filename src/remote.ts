@@ -142,6 +142,7 @@ export function runPhoneScreen(id: string, root: HTMLElement): void {
 
   const me = new Peer(brokerOptions());
   let live: DataConnection | null = null;
+  let gotData = false;
   // Tap anywhere: pause, or lift the pause (the clock restarts on the next pedal stroke).
   root.addEventListener('click', () => {
     if (live?.open) live.send({ cmd: 'pause' });
@@ -150,10 +151,13 @@ export function runPhoneScreen(id: string, root: HTMLElement): void {
     const c = me.connect(id, { reliable: true });
     c.on('open', () => {
       live = c;
-      q('[data-status]').textContent = '';
+      // The Mac sends numbers once a ride is under way.
+      q('[data-status]').textContent = gotData ? '' : 'Connected. Start a ride on your Mac.';
     });
     c.on('data', (raw) => {
       const d = raw as ScreenState;
+      if (!gotData) q('[data-status]').textContent = '';
+      gotData = true;
       q('[data-power]').textContent = fmt(d.power);
       q('[data-power-tile]').style.background = d.zoneColor && !d.paused ? d.zoneColor : '';
       q('[data-hr]').textContent = fmt(d.hr);

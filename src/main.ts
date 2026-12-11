@@ -240,7 +240,7 @@ function renderToday(): void {
     $('today-sub').textContent = 'Nothing planned today.';
     $('today-profile').replaceChildren();
   } else {
-    $('today-sub').innerHTML = '<span class="spinner"></span>Waiting for today\'s workout. Ask Claude “my ride”.';
+    $('today-sub').textContent = 'Not loaded yet. Ask Claude “my ride”.';
     $('today-profile').replaceChildren();
   }
 }
