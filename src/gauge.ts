@@ -39,6 +39,8 @@ interface Scale {
   bands(s: Settings): { from: number; to: number; color: string }[];
   frac(v: number, s: Settings): number;
   zone(v: number, s: Settings): Zone;
+  /** How strong the target band is next to the fill colour (1 = same colour). */
+  bandStrength?: number;
 }
 
 // Power: 0 to 175% of FTP.
@@ -74,8 +76,20 @@ function rgbOf(c: string): Rgb | null {
 const mix = (a: Rgb, b: Rgb, t: number): Rgb => a.map((v, i) => v + (b[i] - v) * t) as Rgb;
 const css = (c: Rgb) => `rgb(${c.map(Math.round).join(',')})`;
 
+// Cadence: 40 to 130 rpm, no zones. One colour for the fill and the target band.
+export const RPM_COLOR = '#e5e7eb';
+const RPM_LOW = 40;
+const RPM_HIGH = 130;
+const RPM_SCALE: Scale = {
+  bands: () => [],
+  frac: (rpm) => (rpm - RPM_LOW) / (RPM_HIGH - RPM_LOW),
+  zone: () => ({ n: 0, name: 'Cadence', color: RPM_COLOR, min: 0 }),
+  bandStrength: 0.45, // white fill, grey band
+};
+
 export const createGauge = (): Gauge => makeGauge(POWER_SCALE, 'gauge');
 export const createHrGauge = (): Gauge => makeGauge(HR_SCALE, 'gauge gauge-small');
+export const createRpmGauge = (): Gauge => makeGauge(RPM_SCALE, 'gauge gauge-small');
 
 function makeGauge(scale: Scale, cls: string): Gauge {
   const root = el('svg', { viewBox: '0 0 200 175', class: cls });
@@ -121,7 +135,7 @@ function makeGauge(scale: Scale, cls: string): Gauge {
       for (let k = -3; k <= 3; k++) c = mix(c, rgbOf(scale.zone(value(mid + k * 0.004), s).color)!, 1 / (k + 4));
       // Segments overlap a hair and are opaque, so no seams show between them.
       const end = Math.min(a + step + 0.001, to);
-      halo.append(el('path', { d: arc(78, a, end), stroke: css(mix(bg, c, 0.9)), class: 'gauge-range-seg' }));
+      halo.append(el('path', { d: arc(78, a, end), stroke: css(mix(bg, c, scale.bandStrength ?? 0.9)), class: 'gauge-range-seg' }));
     }
   }
 

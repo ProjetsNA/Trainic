@@ -65,6 +65,17 @@ export function targetRange(w: Workout, t: number, ftp: number): [number, number
   return [mid * k - RANGE_HALF_FTP * ftp, mid * k + RANGE_HALF_FTP * ftp];
 }
 
+/** Half-width of the cadence band when the plan gives one cadence: ±5 rpm. */
+export const RANGE_HALF_RPM = 5;
+
+/** The cadence to aim for at second `t`, in rpm: the plan's own range, or its one value ±5 rpm. */
+export function cadenceRange(w: Workout, t: number): [number, number] | null {
+  const at = stepAt(w, t);
+  const c = at ? w.steps[at.index].cadence : undefined;
+  if (!c) return null;
+  return c[1] > c[0] ? [c[0], c[1]] : [c[0] - RANGE_HALF_RPM, c[0] + RANGE_HALF_RPM];
+}
+
 /** A session with no targets at all (Nolio session without structured steps): ridden as a free ride. */
 export const isUnstructured = (w: Workout): boolean => w.steps.every((s) => s.free);
 

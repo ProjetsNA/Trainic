@@ -335,10 +335,12 @@ dialog { max-height: calc(100dvh - 24px); }
 .settings-form > h2, .settings-form > .recap-actions { grid-column: 1 / -1; }
 .settings-form > .recap-actions { justify-content: flex-end; }
 .shortcut-list { display: flex; flex-direction: column; gap: 8px; }
-.shortcut-list label.check { gap: 10px; }
+.shortcut-list label.check { display: grid; grid-template-columns: 18px 4.4em 1fr; gap: 10px; align-items: center; white-space: nowrap; }
+.shortcut-list label.check input { flex: none; margin: 0; }
+.shortcut-list kbd { width: 100%; box-sizing: border-box; letter-spacing: 0.1em; }
 kbd { min-width: 3.2em; text-align: center; padding: 2px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 6px; background: var(--bg); font: inherit; font-size: 0.8rem; color: var(--text); }
 
-.shortcut-list { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; }
+.shortcut-list { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 18px; }
 .settings-form fieldset { gap: clamp(6px, 1.2vh, 12px); padding: clamp(8px, 1.4vh, 12px) 16px clamp(10px, 1.6vh, 16px); }
 .settings-form { gap: clamp(8px, 1.6vh, 14px); }
 @media (max-height: 720px) { .settings-form small.muted { display: none; } }
