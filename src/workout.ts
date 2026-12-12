@@ -10,17 +10,19 @@ export interface Step {
   free?: boolean; // no target (free ride); from/to are 0
   part?: Step; // the done part of a step cut short by Next or Back: the full step
   cadence?: [number, number]; // prescribed cadence range in rpm (same twice for one value)
+  range?: [number, number]; // a target range given by the plan (PowerLow/PowerHigh on a steady block)
   notes?: { at: number; text: string }[]; // coach notes, seconds into the step
   orig?: number; // index of this step in the plan as it was before any Next or Back
   k?: number; // intensity applied to this step during the ride (1 = as planned)
-  base?: { from: number; to?: number }; // its targets as planned, before intensity
+  base?: { from: number; to?: number; range?: [number, number] }; // its targets as planned, before intensity
 }
 
 /** Set a step's targets to its planned ones times `k` (the ride's intensity). */
 export function scaleStep(s: Step, k: number): Step {
   if (s.free) return s;
-  s.base ??= { from: s.from, to: s.to };
+  s.base ??= { from: s.from, to: s.to, range: s.range };
   s.from = s.base.from * k;
+  if (s.base.range) s.range = [s.base.range[0] * k, s.base.range[1] * k];
   if (s.base.to !== undefined) s.to = s.base.to * k;
   s.k = k;
   return s;
@@ -45,6 +47,33 @@ export interface Workout {
 export function stepWatts(w: Workout, s: Step, ftp: number): [number, number] {
   const k = w.unit === 'ftp' ? ftp : 1;
   return [s.from * k, (s.to ?? s.from) * k];
+}
+
+/** Half-width of the target range shown on the gauge when the plan gives one number: 7% of FTP. */
+export const RANGE_HALF_FTP = 0.07;
+
+/** The range to aim for at second `t`, in watts: the plan's own range, or the target ±7% of FTP. */
+export function targetRange(w: Workout, t: number, ftp: number): [number, number] | null {
+  const at = stepAt(w, t);
+  if (!at) return null;
+  const s = w.steps[at.index];
+  if (s.free) return null;
+  const k = w.unit === 'ftp' ? ftp : 1;
+  if (s.range) return [s.range[0] * k, s.range[1] * k];
+  const mid = targetAt(w, t);
+  if (mid === null) return null;
+  return [mid * k - RANGE_HALF_FTP * ftp, mid * k + RANGE_HALF_FTP * ftp];
+}
+
+/** Half-width of the cadence band when the plan gives one cadence: ±5 rpm. */
+export const RANGE_HALF_RPM = 5;
+
+/** The cadence to aim for at second `t`, in rpm: the plan's own range, or its one value ±5 rpm. */
+export function cadenceRange(w: Workout, t: number): [number, number] | null {
+  const at = stepAt(w, t);
+  const c = at ? w.steps[at.index].cadence : undefined;
+  if (!c) return null;
+  return c[1] > c[0] ? [c[0], c[1]] : [c[0] - RANGE_HALF_RPM, c[0] + RANGE_HALF_RPM];
 }
 
 /** A session with no targets at all (Nolio session without structured steps): ridden as a free ride. */

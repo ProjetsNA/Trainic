@@ -40,7 +40,9 @@ export function parseZwo(text: string, fallbackName: string): Workout {
         const lo = num(el, 'PowerLow');
         const hi = num(el, 'PowerHigh');
         // Some exporters give a range on steady blocks: aim for the middle.
-        steps.push(step(d, p ?? (lo !== null && hi !== null ? (lo + hi) / 2 : lo ?? 0)));
+        const st = step(d, p ?? (lo !== null && hi !== null ? (lo + hi) / 2 : lo ?? 0));
+        if (p === null && lo !== null && hi !== null && hi > lo) st.range = [lo, hi];
+        steps.push(st);
         break;
       }
       case 'Warmup':

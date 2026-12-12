@@ -83,8 +83,9 @@
           <span class="sub" id="power-sub"></span>
         </div>
         <div class="side">
-          <div class="metric">
-            <span class="value" id="cadence">--</span><span class="label">rpm</span>
+          <div class="metric" id="cad-box">
+            <div id="rpm-gauge-slot" hidden></div>
+            <span class="value" id="cadence">--</span><span class="label" id="cad-label">rpm</span>
             <span class="sub" id="cadence-sub"></span>
           </div>
         </div>
@@ -162,6 +163,11 @@
             <small class="muted">Copy them from Nolio. Leave empty to use % of max heart rate.</small>
           </label>
           <label class="check"><input id="hrgauge" type="checkbox" /> Show heart rate on a gauge, coloured by zone</label>
+        </fieldset>
+        <fieldset>
+          <legend>Cadence</legend>
+          <label class="check"><input id="rpmgauge" type="checkbox" /> Show cadence on a gauge</label>
+          <small class="muted">It shows by itself during a block with a cadence target.</small>
         </fieldset>
         <fieldset>
           <legend>Trainer</legend>

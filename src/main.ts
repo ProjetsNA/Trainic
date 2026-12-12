@@ -4,7 +4,7 @@ import { Recorder, clearDraft, loadDraft, loadDraftPlan, saveDraftPlan, type Rid
 import { hrZone, loadSettings, parseZoneStarts, powerZone, saveSettings, shortcutOn, POWER_ZONES, SHORTCUTS, type ShortcutId } from './settings';
 import { bestAverage, computeStats, formatDuration, plannedTss, type RideStats } from './stats';
 import { curveRecords, renderChart, renderPowerCurve, renderWorkoutProfile, powerCurve } from './chart';
-import { createGauge, createHrGauge } from './gauge';
+import { createGauge, createHrGauge, createRpmGauge } from './gauge';
 import { openMini, closeMini, updateMini } from './mini';
 import { type Debrief, deleteRide, listRides, saveRide, downloadFit, loadBestCurve, loadYearCurve, mergeCurves, saveBestCurve, addCurveHistory } from './storage';
 import { simEnabled, startSim } from './sim';
@@ -16,7 +16,7 @@ import { attachChartHover, refreshChartHover } from './hover';
 import QRCode from 'qrcode';
 import { curvesFromLink, readWorkoutFile, workoutFromLink } from './import';
 import { calibrate, cancelCalibration, releaseControl, setResistance, setTargetPower } from './control';
-import { DEMO_WORKOUT, applyIntensity, formatStepDuration, stepPill, backStep, blocks, scaleStep, isUnstructured, stepColor, plannedFtpSeries, skipStep, stepAt, stepWatts, targetAt, renderBlockList, totalSeconds, type Workout } from './workout';
+import { DEMO_WORKOUT, applyIntensity, formatStepDuration, stepPill, backStep, blocks, scaleStep, isUnstructured, stepColor, plannedFtpSeries, skipStep, stepAt, stepWatts, targetAt, targetRange, cadenceRange, renderBlockList, totalSeconds, type Workout } from './workout';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -28,6 +28,8 @@ const gauge = createGauge();
 $('gauge-slot').append(gauge.root);
 const hrGauge = createHrGauge();
 $('hr-gauge-slot').append(hrGauge.root);
+const rpmGauge = createRpmGauge();
+$('rpm-gauge-slot').append(rpmGauge.root);
 
 // ---------- Devices ----------
 
@@ -322,6 +324,7 @@ const openSettings = () => {
   $<HTMLInputElement>('hrzones').value = settings.hrZoneStarts.join(', ');
   $<HTMLInputElement>('resistance').value = String(settings.resistance);
   $<HTMLInputElement>('hrgauge').checked = settings.hrGauge;
+  $<HTMLInputElement>('rpmgauge').checked = settings.rpmGauge;
   $('resistance-value').textContent = String(settings.resistance);
   $('shortcut-list').replaceChildren(...SHORTCUTS.map(({ id, keys, what }) => {
     const label = document.createElement('label');
@@ -394,6 +397,7 @@ $<HTMLDialogElement>('settings').addEventListener('close', () => {
     hrZoneStarts: parseZoneStarts($<HTMLInputElement>('hrzones').value),
     resistance: Number($<HTMLInputElement>('resistance').value),
     hrGauge: $<HTMLInputElement>('hrgauge').checked,
+    rpmGauge: $<HTMLInputElement>('rpmgauge').checked,
     shortcutsOff: [...document.querySelectorAll<HTMLInputElement>('#shortcut-list input')]
       .filter((b) => !b.checked)
       .map((b) => b.dataset.shortcut as ShortcutId),
@@ -563,7 +567,7 @@ function renderRide(): void {
   $('erg-toggle').classList.toggle('on', ergOn);
   $('intensity').textContent = `${Math.round(intensity * 100)}%`;
 
-  gauge.update(power, settings);
+  gauge.update(power, settings, workout ? targetRange(workout, seconds, settings.ftp) : null);
   $('time').textContent = formatDuration(seconds);
   // HR dropout: keep the last value, greyed out, until the strap is back.
   if (hr !== null) lastHr = hr;
@@ -575,6 +579,12 @@ function renderRide(): void {
   $('hr').hidden = $('hr-label').hidden = settings.hrGauge;
   if (settings.hrGauge) hrGauge.update(hrShown, settings);
   $('cadence').textContent = n(cadence);
+  // Cadence gauge: when turned on, or by itself during a block with a cadence target.
+  const cadRange = workout ? cadenceRange(workout, seconds) : null;
+  const rpmOn = settings.rpmGauge || !!cadRange;
+  $('rpm-gauge-slot').hidden = !rpmOn;
+  $('cadence').hidden = $('cad-label').hidden = rpmOn;
+  if (rpmOn) rpmGauge.update(cadence, settings, cadRange);
   // Session numbers, bare: average / NP / max for power, average / max for HR and cadence.
   $('power-sub').textContent = has ? `${n(st.avgPower)} / ${n(st.np)} / ${n(st.maxPower)}` : '';
   $('hr-sub').textContent = has && st.avgHr !== null ? `${n(st.avgHr)} / ${n(st.maxHr)}` : '';
