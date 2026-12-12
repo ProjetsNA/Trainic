@@ -83,6 +83,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .gauge-track { fill: none; stroke: var(--line); stroke-width: 14; stroke-linecap: round; }
 .gauge-fill { fill: none; stroke-width: 14; stroke-linecap: round; transition: d 0.4s ease-out; }
 .gauge-band { fill: none; stroke-width: 4; }
+.gauge-range-seg { fill: none; stroke-width: 24; }
 .gauge-value { fill: var(--text); font-size: 54px; font-weight: 700; }
 
 /* Small window: keep only the essentials. */

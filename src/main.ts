@@ -16,7 +16,7 @@ import { attachChartHover, refreshChartHover } from './hover';
 import QRCode from 'qrcode';
 import { curvesFromLink, readWorkoutFile, workoutFromLink } from './import';
 import { calibrate, cancelCalibration, releaseControl, setResistance, setTargetPower } from './control';
-import { DEMO_WORKOUT, applyIntensity, formatStepDuration, stepPill, backStep, blocks, scaleStep, isUnstructured, stepColor, plannedFtpSeries, skipStep, stepAt, stepWatts, targetAt, renderBlockList, totalSeconds, type Workout } from './workout';
+import { DEMO_WORKOUT, applyIntensity, formatStepDuration, stepPill, backStep, blocks, scaleStep, isUnstructured, stepColor, plannedFtpSeries, skipStep, stepAt, stepWatts, targetAt, targetRange, renderBlockList, totalSeconds, type Workout } from './workout';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -563,7 +563,7 @@ function renderRide(): void {
   $('erg-toggle').classList.toggle('on', ergOn);
   $('intensity').textContent = `${Math.round(intensity * 100)}%`;
 
-  gauge.update(power, settings);
+  gauge.update(power, settings, workout ? targetRange(workout, seconds, settings.ftp) : null);
   $('time').textContent = formatDuration(seconds);
   // HR dropout: keep the last value, greyed out, until the strap is back.
   if (hr !== null) lastHr = hr;
