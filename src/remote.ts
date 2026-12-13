@@ -139,8 +139,8 @@ export function runPhoneScreen(id: string, root: HTMLElement): void {
         <div><span data-cad>--</span><small>rpm</small></div>
       </div>
       <div class="phone-next" data-next hidden><span class="phone-next-label">Next</span><span class="pill" data-next-pill></span><b data-next-len></b><span class="phone-next-when" data-next-when></span></div>
-      <div class="phone-time"><span data-time>0:00</span><span data-bat-clock hidden></span></div>
-      <div class="phone-bat"><span data-bat-top hidden></span></div>
+      <div class="phone-time" data-time>0:00</div>
+      <div class="phone-bat"><span data-battery hidden></span></div>
       <div class="phone-status" data-status>Looking for Trainic on your Mac…</div>
       <div class="pause-sign phone-pause" data-pause hidden><span></span><span></span></div>
     </div>`;
@@ -154,11 +154,7 @@ export function runPhoneScreen(id: string, root: HTMLElement): void {
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && keepAwake());
 
   // The phone's own battery, where its browser tells (Chrome on Android; never on iPhone).
-  const batMock = localStorage.getItem('trainic.batMock') ?? 'A';
-  watchBattery((b) => {
-    renderBattery(q('[data-bat-top]'), batMock === 'B' ? null : b, { number: batMock === 'C' ? 'low' : 'always' });
-    renderBattery(q('[data-bat-clock]'), batMock === 'B' ? b : null);
-  });
+  watchBattery((b) => renderBattery(q('[data-battery]'), b));
 
   const me = new Peer(brokerOptions());
   let live: DataConnection | null = null;

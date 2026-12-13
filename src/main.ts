@@ -60,13 +60,9 @@ function deviceChip(kind: ble.Kind): HTMLElement {
 
 ble.onStatus(renderDevices);
 
-// ---------- Battery (Mac) ----------
-// MOCK: localStorage trainic.batMock = A (top right), B (under the clock), C (top right, icon only until low).
-const batMock = localStorage.getItem('trainic.batMock') ?? 'A';
-watchBattery((b) => {
-  renderBattery($('bat-top'), batMock === 'B' ? null : b, { number: batMock === 'C' ? 'low' : 'always' });
-  renderBattery($('bat-clock'), batMock === 'B' ? b : null);
-});
+// ---------- Battery ----------
+// Top right of the ride screen, where the browser can tell (Chrome on a Mac or PC).
+watchBattery((b) => renderBattery($('battery'), b));
 
 // ---------- Home ----------
 

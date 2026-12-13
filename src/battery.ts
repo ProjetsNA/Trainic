@@ -24,13 +24,12 @@ export function watchBattery(fn: (b: BatteryState) => void): void {
 }
 
 /** Small battery: an outline filled to the level, the %, and a bolt when plugged in. */
-export function renderBattery(el: HTMLElement, b: BatteryState | null, opts: { number?: 'always' | 'low' } = {}): void {
+export function renderBattery(el: HTMLElement, b: BatteryState | null): void {
   el.hidden = !b;
   if (!b) return;
   const pct = Math.round(b.level * 100);
   const low = !b.charging && pct <= 20;
-  const showNum = opts.number !== 'low' || low;
   el.className = `battery${low ? ' low' : ''}${b.charging ? ' charging' : ''}`;
   el.title = `Battery ${pct}%${b.charging ? ', plugged in' : ', on battery'}`;
-  el.innerHTML = `<span class="bat-body"><span class="bat-fill" style="width:${Math.max(4, pct)}%"></span></span>${b.charging ? '<span class="bat-bolt">⚡</span>' : ''}${showNum ? `<span class="bat-pct">${pct}%</span>` : ''}`;
+  el.innerHTML = `<span class="bat-body"><span class="bat-fill" style="width:${Math.max(4, pct)}%"></span></span>${b.charging ? '<span class="bat-bolt">⚡</span>' : ''}<span class="bat-pct">${pct}%</span>`;
 }
