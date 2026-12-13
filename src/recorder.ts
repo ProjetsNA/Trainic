@@ -46,9 +46,11 @@ export class Recorder {
   private sawPower = false;
   private ticker: Worker | null = null;
   private onChange: () => void;
+  private weightKg: () => number;
 
-  constructor(onChange: () => void, resumeFrom?: RideData) {
+  constructor(onChange: () => void, weightKg: () => number, resumeFrom?: RideData) {
     this.onChange = onChange;
+    this.weightKg = weightKg;
     // Continuing an unfinished ride: its samples stay, the clock carries on from there
     // on the next pedal stroke.
     if (resumeFrom) {
@@ -160,8 +162,9 @@ export class Recorder {
       const reading = getReading('power');
       // Once a power source has been seen, silence means you are not pedaling: 0 W.
       const power = reading ?? (this.sawPower ? 0 : null);
-      let speed = getReading('speed');
-      if (speed === null && power !== null) speed = estimateSpeed(power);
+      // Virtual speed from power, like Zwift: the trainer's own speed follows the gear,
+      // which in ERG mode says nothing about the effort.
+      const speed = power === null ? null : virtualSpeed(power, this.weightKg());
       const prev = this.data.samples[this.data.samples.length - 1];
       const dist = (prev?.dist ?? 0) + (speed ?? 0) / 3.6;
       this.data.samples.push({ ts: Math.round(ts), power, cadence: getReading('cadence'), speed, hr: getReading('hr'), dist });
@@ -172,9 +175,23 @@ export class Recorder {
   }
 }
 
-// Rough flat-road speed for trainers that only report power.
-function estimateSpeed(watts: number): number {
-  return watts > 0 ? Math.cbrt(watts) * 5.5 : 0;
+const BIKE_KG = 8;
+const CDA = 0.32; // m², on the hoods
+const CRR = 0.004; // good road tyres
+const AIR = 1.225; // kg/m³
+
+/** Flat-road speed in km/h for a steady power, no wind: air drag plus rolling resistance. */
+export function virtualSpeed(watts: number, riderKg: number): number {
+  if (watts <= 0) return 0;
+  const roll = CRR * (riderKg + BIKE_KG) * 9.81;
+  let lo = 0;
+  let hi = 30; // m/s
+  for (let i = 0; i < 40; i++) {
+    const v = (lo + hi) / 2;
+    if (0.5 * AIR * CDA * v ** 3 + roll * v > watts) hi = v;
+    else lo = v;
+  }
+  return Math.round(((lo + hi) / 2) * 3.6 * 100) / 100;
 }
 
 function saveDraft(data: RideData): void {

@@ -363,6 +363,7 @@ document.addEventListener('drop', (e) => {
 
 const openSettings = () => {
   $<HTMLInputElement>('ftp').value = String(settings.ftp);
+  $<HTMLInputElement>('weight').value = String(settings.weight);
   $<HTMLInputElement>('maxhr').value = String(settings.maxHr);
   $<HTMLInputElement>('hrzones').value = settings.hrZoneStarts.join(', ');
   $<HTMLInputElement>('resistance').value = String(settings.resistance);
@@ -439,6 +440,7 @@ $<HTMLDialogElement>('settings').addEventListener('close', () => {
   if (dialog.returnValue !== 'save') return;
   settings = {
     ftp: Number($<HTMLInputElement>('ftp').value) || settings.ftp,
+    weight: Number($<HTMLInputElement>('weight').value) || settings.weight,
     maxHr: Number($<HTMLInputElement>('maxhr').value) || settings.maxHr,
     hrZoneStarts: parseZoneStarts($<HTMLInputElement>('hrzones').value),
     resistance: Number($<HTMLInputElement>('resistance').value),
@@ -668,7 +670,7 @@ function startRide(plan: Workout | null, resumeFrom?: RideData): void {
   hideBanner();
   $('home').hidden = true;
   $('ride').hidden = false;
-  recorder = new Recorder(renderRide, resumeFrom);
+  recorder = new Recorder(renderRide, () => settings.weight, resumeFrom);
   recorder.begin();
   navigator.wakeLock?.request('screen').then((l) => (wakeLock = l)).catch(() => undefined);
   renderDevices();

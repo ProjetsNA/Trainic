@@ -2,6 +2,8 @@
 
 export interface Settings {
   ftp: number;
+  /** Rider weight in kg, for the virtual speed and distance. */
+  weight: number;
   maxHr: number;
   /** Where zones 2 to 5 start, in bpm (as in Nolio). Empty: zones come from max HR. */
   hrZoneStarts: number[];
@@ -33,7 +35,7 @@ export const SHORTCUTS: { id: ShortcutId; keys: string; what: string }[] = [
 export const shortcutOn = (s: Settings, id: ShortcutId): boolean => !s.shortcutsOff.includes(id);
 
 const KEY = 'trainic.settings';
-const DEFAULTS: Settings = { ftp: 200, maxHr: 185, hrZoneStarts: [], resistance: 25, hrGauge: false, rpmGauge: false, autoCalibrate: true, shortcutsOff: [] };
+const DEFAULTS: Settings = { ftp: 200, weight: 75, maxHr: 185, hrZoneStarts: [], resistance: 25, hrGauge: false, rpmGauge: false, autoCalibrate: true, shortcutsOff: [] };
 
 export function loadSettings(): Settings {
   try {
