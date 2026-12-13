@@ -386,6 +386,11 @@ const openSettings = () => {
   $<HTMLDialogElement>('settings').showModal();
 };
 $('open-settings').onclick = openSettings;
+// How to use Trainic: from the home ⓘ and from Settings.
+const guide = $<HTMLDialogElement>('guide');
+$('open-guide').onclick = () => guide.showModal();
+$('settings-guide').onclick = () => guide.showModal();
+$('guide-close').onclick = () => guide.close();
 
 // Phone screen: a QR code to open the live numbers on the phone.
 const screenStatus = (text: string) => ($('screen-status').textContent = text);
