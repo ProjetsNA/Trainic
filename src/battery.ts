@@ -23,16 +23,13 @@ export function watchBattery(fn: (b: BatteryState) => void): void {
   }).catch(() => undefined);
 }
 
-/** Small battery: an outline filled to the level, the %, and a bolt when plugged in. */
+/** Small battery outline with the % written inside, and a bolt when plugged in. Static. */
 export function renderBattery(el: HTMLElement, b: BatteryState | null): void {
   el.hidden = !b;
   if (!b) return;
   const pct = Math.round(b.level * 100);
   const low = !b.charging && pct <= 20;
-  // Static: 4 bars, lit by quarters (1 bar up to 25%, 2 up to 50%, ...).
-  const lit = Math.max(1, Math.ceil(pct / 25));
-  const bars = [0, 1, 2, 3].map((i) => `<span class="bat-bar${i < lit ? ' on' : ''}"></span>`).join('');
-  el.className = `battery${low ? ' low' : ''}${b.charging ? ' charging' : ''}`;
+  el.className = `battery${low ? ' low' : ''}`;
   el.title = `Battery ${pct}%${b.charging ? ', plugged in' : ', on battery'}`;
-  el.innerHTML = `<span class="bat-body">${bars}</span>${b.charging ? '<span class="bat-bolt">⚡</span>' : ''}<span class="bat-pct">${pct}%</span>`;
+  el.innerHTML = `<span class="bat-body">${pct}</span>${b.charging ? '<span class="bat-bolt">⚡</span>' : ''}`;
 }

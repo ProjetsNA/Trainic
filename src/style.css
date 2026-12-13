@@ -200,17 +200,9 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
 /* ---------- Mini window ---------- */
 
 body.mini {
-  margin: 0; height: 100vh; display: flex; flex-direction: column; background: var(--bg); color: var(--text);
+  margin: 0; background: var(--bg); color: var(--text); cursor: pointer;
   font-family: system-ui, -apple-system, sans-serif; font-variant-numeric: tabular-nums;
 }
-.mini-tiles { flex: 1; display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 4px; padding: 4px; }
-.mini-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 8px; background: var(--panel); transition: background 0.6s; }
-.mini-tile .v { font-size: 15vw; font-weight: 800; line-height: 1; }
-.mini-tile .l { font-size: 4.2vw; color: var(--muted); margin-top: 2px; }
-.mini-power-tile .v { font-size: 18vw; }
-.mini-power-tile.lit { color: #0b0d10; }
-.mini-power-tile.lit .l { color: #0b0d10; opacity: 0.75; }
-.mini-time { text-align: center; font-size: 6vw; color: var(--muted); padding-bottom: 4px; }
 .settings-form small.muted { color: var(--muted); font-size: 0.8rem; }
 
 /* ---------- ERG controls, under the workout name ---------- */
@@ -244,7 +236,7 @@ body.mini {
 .phone { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; gap: 12px; padding: 16px; }
 .phone-line { color: var(--muted); font-size: 0.95rem; min-height: 1.2em; }
 .phone-block { font-weight: 600; min-height: 1.2em; }
-.phone-power { flex: 1; display: flex; align-items: center; justify-content: center; border-radius: 22px; background: var(--panel); transition: background 0.4s; }
+.phone-power { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 22px; background: var(--panel); transition: background 0.4s; }
 .phone-power span { font-size: min(34vw, 30vh); font-weight: 800; line-height: 1; }
 .phone-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .phone-row div { background: var(--panel); border-radius: 18px; padding: 14px; display: flex; flex-direction: column; align-items: center; }
@@ -421,13 +413,29 @@ kbd { min-width: 3.2em; text-align: center; padding: 2px 6px; border: 1px solid 
 
 /* ---------- Battery ---------- */
 .battery { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 0.9rem; white-space: nowrap; }
-.bat-body { position: relative; height: 12px; border: 1.5px solid currentColor; border-radius: 3px; padding: 1.5px; box-sizing: border-box; }
-.bat-body::after { content: ''; position: absolute; right: -4px; top: 3px; width: 2px; height: 4px; background: currentColor; border-radius: 0 1px 1px 0; }
-.bat-body { display: flex; gap: 1.5px; }
-.bat-bar { width: 4px; height: 100%; border-radius: 0.5px; }
-.bat-bar.on { background: currentColor; }
-.battery.low { color: #ef4444; }
-.bat-bolt { font-size: 0.8rem; margin-left: -2px; }
+.bat-body { position: relative; min-width: 30px; height: 16px; border: 1.5px solid currentColor; border-radius: 4px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; padding: 0 3px; }
+.bat-body::after { content: ''; position: absolute; right: -4px; top: 4px; width: 2px; height: 5px; background: currentColor; border-radius: 0 1px 1px 0; }
+.bat-bolt { font-size: 0.8rem; margin-left: 2px; }
 .ride-menu .battery { margin-right: 6px; }
-.phone-bat { position: absolute; top: 14px; right: 16px; }
-.phone-line { padding-right: 90px; } /* room for the battery */
+.phone-bat { position: absolute; top: 14px; right: 22px; }
+.phone-bat + .phone-line { padding-right: 70px; } /* room for the battery */
+
+/* Phone + Mini: session numbers under each value, calibration screen. */
+.phone-power small { font-size: min(6vw, 3.4vh); color: var(--muted); margin-top: 6px; font-weight: 600; }
+.phone-power.lit small { color: rgba(255, 255, 255, 0.8); }
+.phone-row .phone-sub { margin-top: 4px; font-weight: 600; }
+.phone.calibrating > :not(.phone-cal) { opacity: 0.15; }
+.phone-cal { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; padding: 16px; }
+/* Mini: the same screen, sized for a small window. */
+body.mini .phone { min-height: 100vh; padding: 10px; gap: 8px; }
+body.mini .phone-line, body.mini .phone-block { font-size: 13px; }
+body.mini .phone-prog .bp-info { font-size: 12px; }
+body.mini .phone-prog .bp-segs { height: 18px; }
+body.mini .phone-power { border-radius: 14px; }
+body.mini .phone-row { gap: 8px; }
+body.mini .phone-row div { border-radius: 12px; padding: 8px; }
+body.mini .phone-row small { font-size: 12px; }
+body.mini .phone-next { font-size: 13px; padding: 8px 10px; gap: 8px; border-radius: 12px; }
+body.mini .phone-next .pill { font-size: 12px; }
+body.mini .phone-time { font-size: 1.5rem; }
+body.mini .phone-status:empty { display: none; }
