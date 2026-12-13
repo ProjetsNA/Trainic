@@ -28,21 +28,44 @@ chrome.declarativeNetRequest.updateSessionRules({
   }],
 }).catch((err) => console.warn('Trainic: header rule not set', err));
 
-// The icon: bring Trainic forward, or open it. Trainic asks for today's workout itself.
-chrome.action.onClicked.addListener(async () => {
+// The popup's two buttons. Open: bring Trainic forward, or open it (Trainic reads today's
+// workout itself when it opens). Refresh: ask the open Trainic to read Nolio again.
+async function trainicTab() {
   const tabs = await chrome.tabs.query({ url: TRAINIC_TABS });
-  const tab = tabs.find((t) => t.url?.startsWith(TRAINIC)) ?? tabs[0];
+  return tabs.find((t) => t.url?.startsWith(TRAINIC)) ?? tabs[0];
+}
+
+async function openTrainic() {
+  const tab = await trainicTab();
   if (tab?.id != null) {
     await chrome.tabs.update(tab.id, { active: true });
     if (tab.windowId != null) await chrome.windows.update(tab.windowId, { focused: true });
   } else {
     await chrome.tabs.create({ url: TRAINIC });
   }
-});
+}
+
+async function refresh() {
+  const tab = await trainicTab();
+  if (tab?.id == null) return openTrainic(); // a fresh Trainic reads Nolio on its own
+  await chrome.storage.session.set({ lastRead: { at: Date.now(), label: 'Reading Nolio…', busy: true } });
+  await chrome.tabs.sendMessage(tab.id, { trainic: 'refresh' }).catch(() => openTrainic());
+}
+
+/** What the popup shows under its buttons: when Nolio was last read, and what was found. */
+const remember = (label) => chrome.storage.session.set({ lastRead: { at: Date.now(), label } }).catch(() => undefined);
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (sender.url?.startsWith(chrome.runtime.getURL('')) && msg?.trainic === 'popup') {
+    (msg.type === 'open' ? openTrainic() : refresh()).then(() => reply({ ok: true }), (err) => reply({ ok: false, error: String(err) }));
+    return true;
+  }
   if (!sender.tab || msg?.trainic !== 'page') return false;
-  const work = msg.type === 'today' ? today(msg.date) : msg.type === 'upload' ? upload(msg) : null;
+  const work = msg.type === 'today'
+    ? today(msg.date).then(
+      (r) => { remember(r.none ? 'Nothing planned today' : r.name ?? 'Workout of the day'); return r; },
+      (err) => { remember(err?.message ?? 'Nolio could not be read'); throw err; })
+    : msg.type === 'upload' ? upload(msg) : null;
   if (!work) return false;
   work.then(reply, (err) => reply({ ok: false, error: err?.message ?? String(err) }));
   return true; // answer comes later
@@ -113,7 +136,7 @@ async function today(date) {
     const secs = Math.max(60, Math.round(Number(s.duration) || 3600));
     zwo = `<workout_file><name>${escapeXml(name)}</name><sportType>bike</sportType><workout><FreeRide Duration="${secs}"/></workout></workout_file>`;
   }
-  return { ok: true, w: b64url(zwo), ...numbers };
+  return { ok: true, w: b64url(zwo), name, ...numbers };
 }
 
 /** FTP and max heart rate from Nolio's metrics, and the heart rate zones. */

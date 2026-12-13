@@ -11,3 +11,8 @@ window.addEventListener('message', (e) => {
     (err) => window.postMessage({ trainic: 'ext', id: msg.id, ok: false, error: String(err?.message ?? err) }, location.origin),
   );
 });
+
+// The popup's "Refresh from Nolio": Trainic reads today's workout and settings again.
+chrome.runtime.onMessage.addListener((msg) => {
+  if (msg?.trainic === 'refresh') window.postMessage({ trainic: 'ext', type: 'refresh' }, location.origin);
+});

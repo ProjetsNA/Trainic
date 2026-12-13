@@ -4,7 +4,7 @@ Links Trainic to the Nolio account signed in to this Chrome. It does four things
 
 1. Reads today's home trainer session from Nolio (its steps, or its name and planned time).
 2. Reads FTP, max heart rate and heart rate zones from Nolio (Nolio is the source of truth).
-3. The toolbar icon opens Trainic, or brings it forward; Trainic loads today's workout itself.
+3. The toolbar icon opens a small menu: **Open Trainic** (or bring it forward; Trainic loads today's workout itself), or **↻ Refresh from Nolio** to read it again. It also shows when Nolio was last read.
 4. On Save & quit, sends the ride's .fit to Nolio, the way Nolio's own Import button does.
    If that fails, the .fit downloads instead and History offers "Send to Nolio".
 

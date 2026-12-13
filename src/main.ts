@@ -15,7 +15,7 @@ import { renderProgress } from './progress';
 import { attachChartHover, refreshChartHover } from './hover';
 import QRCode from 'qrcode';
 import { curvesFromLink, readWorkoutFile, workoutFromLink } from './import';
-import { fetchToday, hasExtension, uploadToNolio } from './nolio';
+import { fetchToday, hasExtension, onRefreshRequest, uploadToNolio } from './nolio';
 import { calibrate, canControl, cancelCalibration, type CalStep, lastAnswer, onAnswer, releaseControl, resistanceMode, setResistance, setTargetPower } from './control';
 import { DEMO_WORKOUT, applyIntensity, formatStepDuration, stepPill, backStep, blocks, scaleStep, isUnstructured, stepColor, plannedFtpSeries, skipStep, stepAt, stepWatts, targetAt, targetRange, cadenceRange, renderBlockList, totalSeconds, type Workout } from './workout';
 
@@ -319,6 +319,7 @@ async function syncFromNolio(): Promise<void> {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && !recorder && Date.now() - nolioSyncedAt > 10 * 60_000) syncFromNolio();
 });
+onRefreshRequest(() => syncFromNolio());
 window.addEventListener('storage', (e) => e.key === TODAY_KEY && !recorder && renderToday());
 $('workout').onclick = () => openLibrary();
 $('open-history').onclick = () => {

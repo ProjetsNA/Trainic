@@ -1,0 +1,20 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; width: 240px; padding: 12px; background: #1f2329; color: #e5e7eb; font: 14px -apple-system, system-ui, sans-serif; }
+  button { display: block; width: 100%; border: 0; border-radius: 8px; padding: 10px; font: 600 14px system-ui; color: #fff; cursor: pointer; }
+  #open { background: #3b82f6; }
+  #refresh { background: #374151; margin-top: 8px; }
+  button:hover { filter: brightness(1.1); }
+  #status { color: #9ca3af; font-size: 12px; margin-top: 10px; min-height: 1em; }
+</style>
+</head>
+<body>
+  <button id="open">Open Trainic</button>
+  <button id="refresh">↻ Refresh from Nolio</button>
+  <div id="status"></div>
+  <script src="popup.js"></script>
+</body>
+</html>
