@@ -40,20 +40,37 @@ export const bluetoothAvailable = (): boolean => 'bluetooth' in navigator && win
 
 const storageKey = (kind: Kind) => `trainic.device.${kind}`;
 
-/** Ask the user to pick a device. Must run from a click. */
-export async function pair(kind: Kind): Promise<void> {
-  const options: RequestDeviceOptions =
-    kind === 'trainer'
-      ? { filters: [{ services: [FTMS] }, { services: [CYCLING_POWER] }], optionalServices: [FTMS, CYCLING_POWER] }
-      : { filters: [{ services: [HEART_RATE] }] };
+const nameKey = (kind: Kind) => `trainic.deviceName.${kind}`;
+
+/** The device paired last time for this slot, by name (shown on the connect chip). */
+export const rememberedName = (kind: Kind): string | null => localStorage.getItem(nameKey(kind));
+
+/**
+ * Ask the user to pick a device. Must run from a click. When a device was paired
+ * before, the picker lists only that one (unless `any`), so it is one tap to confirm.
+ */
+export async function pair(kind: Kind, any = false): Promise<void> {
+  const services = kind === 'trainer' ? [FTMS, CYCLING_POWER] : [HEART_RATE];
+  const remembered = any ? null : rememberedName(kind);
+  const options: RequestDeviceOptions = remembered
+    ? { filters: [{ name: remembered }], optionalServices: services }
+    : { filters: services.map((s) => ({ services: [s] })), optionalServices: services };
   const device = await navigator.bluetooth.requestDevice(options);
   localStorage.setItem(storageKey(kind), device.id);
+  if (device.name) localStorage.setItem(nameKey(kind), device.name);
   await attach(kind, device);
 }
 
-/** Reconnect devices paired before, where Chrome allows it. Safe to call on load. */
+/** Chrome lets a page reach devices it was given before without the picker (getDevices). */
+export const canAutoReconnect = (): boolean => bluetoothAvailable() && typeof navigator.bluetooth.getDevices === 'function';
+
+/**
+ * Reconnect devices paired before, with no click, where Chrome allows it. Safe to call
+ * on load. Keeps trying for a few minutes, so a trainer or strap that wakes up later
+ * (you start pedalling, you put the strap on) still connects by itself.
+ */
 export async function reconnectRemembered(): Promise<void> {
-  if (!bluetoothAvailable() || !navigator.bluetooth.getDevices) return;
+  if (!canAutoReconnect()) return;
   let known: BluetoothDevice[];
   try {
     known = await navigator.bluetooth.getDevices();
@@ -63,16 +80,48 @@ export async function reconnectRemembered(): Promise<void> {
   for (const kind of ['trainer', 'hr'] as Kind[]) {
     const id = localStorage.getItem(storageKey(kind));
     const device = known.find((d) => d.id === id);
-    if (device && slots[kind].status === 'off') attach(kind, device).catch(() => undefined);
+    if (device) void keepTrying(kind, device);
   }
+}
+
+async function keepTrying(kind: Kind, device: BluetoothDevice): Promise<void> {
+  const until = Date.now() + 10 * 60 * 1000;
+  while (Date.now() < until) {
+    const slot = slots[kind];
+    if (slot.status !== 'off' || (slot.device && slot.device !== device)) return;
+    await seen(device, 8000);
+    try {
+      await attach(kind, device);
+      return;
+    } catch {
+      await new Promise((r) => setTimeout(r, 5000));
+    }
+  }
+}
+
+/** Wait until the device is heard advertising (where Chrome supports it), at most `ms`. */
+async function seen(device: BluetoothDevice, ms: number): Promise<void> {
+  const watch = (device as BluetoothDevice & { watchAdvertisements?: () => Promise<void> }).watchAdvertisements;
+  if (typeof watch !== 'function') return;
+  await new Promise<void>((done) => {
+    const finish = () => {
+      clearTimeout(timer);
+      device.removeEventListener('advertisementreceived', finish);
+      done();
+    };
+    const timer = setTimeout(finish, ms);
+    device.addEventListener('advertisementreceived', finish);
+    watch.call(device).catch(finish);
+  });
 }
 
 async function attach(kind: Kind, device: BluetoothDevice): Promise<void> {
   const slot = slots[kind];
   if (slot.device && slot.device !== device) slot.device.gatt?.disconnect();
+  const fresh = slot.device !== device;
   slot.device = device;
   slot.name = device.name ?? (kind === 'trainer' ? 'Trainer' : 'Heart rate');
-  device.addEventListener('gattserverdisconnected', () => onDisconnect(kind, device));
+  if (fresh) device.addEventListener('gattserverdisconnected', () => onDisconnect(kind, device));
   await connect(kind, device);
 }
 

@@ -274,6 +274,7 @@ body.mini {
 .history-list li { display: flex; gap: 12px; align-items: center; padding: 8px 4px; border-bottom: 1px solid var(--line); }
 .history-list li .what { flex: 1; }
 .history-list li .nums { color: var(--muted); }
+.history-list li .sent { color: #22c55e; white-space: nowrap; }
 .history-list .delete-ride { min-width: 2.2em; color: var(--muted); }
 .history-list .delete-ride:hover, .history-list .delete-ride.confirm { color: #fff; background: #b91c1c; border-color: #b91c1c; }
 .unfinished { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 14px; border: 1px solid #eab308; border-radius: 10px; }
@@ -407,3 +408,12 @@ kbd { min-width: 3.2em; text-align: center; padding: 2px 6px; border: 1px solid 
 .hover-tip .hbar b { position: absolute; top: -3px; bottom: -3px; width: 2px; background: #fff; }
 .hover-tip .hnote { margin-top: 6px; color: #c9ced6; font-style: italic; }
 @media (max-height: 760px) { #library-list .lib-item small { -webkit-line-clamp: 1; } #library-list .lib-item { padding: 6px 12px; } }
+
+/* ---------- Calibration offer at 10 min (design B: takeover, dashboard dimmed) ---------- */
+.dash.calibrating > :not(.cal-overlay) { opacity: 0.15; }
+.cal-overlay { position: absolute; inset: 0; z-index: 6; pointer-events: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; }
+.cal-label { color: var(--muted); font-size: clamp(16px, 2.6vh, 24px); }
+.cal-big { font-size: clamp(64px, 16vh, 140px); font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+.cal-big:empty { display: none; }
+.cal-main { font-size: clamp(18px, 3.2vh, 30px); font-weight: 600; }
+.cal-sub { color: var(--muted); font-size: clamp(14px, 2.4vh, 22px); }

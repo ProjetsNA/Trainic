@@ -66,6 +66,12 @@
       </header>
       <div class="dash" id="dash">
         <div class="pause-sign" id="pause-sign" hidden><span></span><span></span></div>
+        <div class="cal-overlay" id="cal-overlay" hidden>
+          <div class="cal-label">Calibration</div>
+          <div class="cal-big" id="cal-big"></div>
+          <div class="cal-main" id="cal-main"></div>
+          <div class="cal-sub" id="cal-sub"></div>
+        </div>
         <div class="side">
           <div class="metric" id="hr-box">
             <div id="hr-gauge-slot"></div>
@@ -173,8 +179,10 @@
           <legend>Trainer</legend>
           <label>Resistance outside ERG: <output id="resistance-value">25</output>
             <input id="resistance" type="range" min="0" max="100" step="1" />
-            <small class="muted">25 is the trainer's usual feel. Lower is lighter, higher is heavier.</small>
+            <small class="muted">0 is the lightest, 100 the heaviest. Changes the trainer as you slide.</small>
+            <small class="muted" id="trainer-mode"></small>
           </label>
+          <label class="check"><input id="autocal" type="checkbox" /> Offer a calibration at 10 min (stop pedalling to accept)</label>
           <div class="calibrate">
             <button type="button" id="calibrate" class="ghost">Calibrate (spin-down)</button>
             <span id="cal-status" class="muted"></span>

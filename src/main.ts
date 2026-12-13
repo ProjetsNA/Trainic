@@ -6,7 +6,7 @@ import { bestAverage, computeStats, formatDuration, plannedTss, type RideStats }
 import { curveRecords, renderChart, renderPowerCurve, renderWorkoutProfile, powerCurve } from './chart';
 import { createGauge, createHrGauge, createRpmGauge } from './gauge';
 import { openMini, closeMini, updateMini } from './mini';
-import { type Debrief, deleteRide, listRides, saveRide, downloadFit, loadBestCurve, loadYearCurve, mergeCurves, saveBestCurve, addCurveHistory } from './storage';
+import { type Debrief, type SavedRide, deleteRide, listRides, saveRide, downloadFit, loadBestCurve, loadYearCurve, mergeCurves, saveBestCurve, addCurveHistory } from './storage';
 import { simEnabled, startSim } from './sim';
 import { beep, primeAudio } from './beep';
 import { LIBRARY } from './library';
@@ -15,7 +15,8 @@ import { renderProgress } from './progress';
 import { attachChartHover, refreshChartHover } from './hover';
 import QRCode from 'qrcode';
 import { curvesFromLink, readWorkoutFile, workoutFromLink } from './import';
-import { calibrate, cancelCalibration, releaseControl, setResistance, setTargetPower } from './control';
+import { fetchToday, hasExtension, uploadToNolio } from './nolio';
+import { calibrate, canControl, cancelCalibration, type CalStep, lastAnswer, onAnswer, releaseControl, resistanceMode, setResistance, setTargetPower } from './control';
 import { DEMO_WORKOUT, applyIntensity, formatStepDuration, stepPill, backStep, blocks, scaleStep, isUnstructured, stepColor, plannedFtpSeries, skipStep, stepAt, stepWatts, targetAt, targetRange, cadenceRange, renderBlockList, totalSeconds, type Workout } from './workout';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -45,11 +46,13 @@ function deviceChip(kind: ble.Kind): HTMLElement {
   const chip = document.createElement('button');
   chip.className = `chip ${st}`;
   const name = simEnabled() ? 'Simulated' : ble.deviceName(kind);
-  chip.textContent = st === 'on' ? `${label}: ${name}` : st === 'connecting' ? `${label}: connecting…` : `Connect ${label.toLowerCase()}`;
-  chip.title = st === 'on' ? 'Click to pick another device' : '';
-  chip.onclick = () => {
+  const known = ble.rememberedName(kind);
+  chip.textContent = st === 'on' ? `${label}: ${name}` : st === 'connecting' ? `${label}: connecting…` : known ? `Connect ${known}` : `Connect ${label.toLowerCase()}`;
+  chip.title = st === 'on' ? 'Click to pick another device' : known ? 'Shift-click to pick another device' : '';
+  chip.onclick = (e) => {
     if (simEnabled() || !ble.bluetoothAvailable()) return;
-    ble.pair(kind).catch((err) => console.warn('Pairing cancelled or failed', err));
+    // Connected: pick another device. Not connected: straight to the one paired before.
+    ble.pair(kind, st === 'on' || e.shiftKey).catch((err) => console.warn('Pairing cancelled or failed', err));
   };
   return chip;
 }
@@ -128,7 +131,21 @@ async function renderHistory(): Promise<void> {
       deleteRide(r.id).then(renderHistory);
     };
     del.onblur = () => { del.classList.remove('confirm'); del.textContent = '×'; };
-    li.append(what, nums, dl, del);
+    // With the extension: Nolio ✓, or a button to send it (again).
+    const nolio = document.createElement(r.uploaded ? 'span' : 'button');
+    if (r.uploaded) {
+      nolio.className = 'sent';
+      nolio.textContent = 'Nolio ✓';
+    } else {
+      nolio.className = 'ghost';
+      nolio.textContent = 'Send to Nolio';
+      nolio.onclick = () => {
+        nolio.textContent = 'Sending…';
+        (nolio as HTMLButtonElement).disabled = true;
+        sendToNolio(r, `${r.title ?? 'Ride'}:`);
+      };
+    }
+    li.append(what, nums, ...(hasExtension() ? [nolio] : []), dl, del);
     return li;
   }));
 }
@@ -180,13 +197,9 @@ if (linkedCurves.best || linkedCurves.dated.length) {
   history.replaceState(null, '', location.pathname + location.search + (rest.size ? `#${rest}` : ''));
   showBanner('Best power curves loaded from Nolio.');
 }
-// Settings from Nolio in the link: #ftp=286&maxhr=200&hrz=145,156,162,170 (Claude reads them
-// from Nolio with "my ride"). Applied straight away; a note says what changed.
-{
-  const q = new URLSearchParams(location.hash.slice(1));
-  const ftp = Number(q.get('ftp'));
-  const maxHr = Number(q.get('maxhr'));
-  const zones = parseZoneStarts(q.get('hrz') ?? '');
+// Settings from Nolio (Nolio is the source of truth), from the Trainic extension or from the
+// link: #ftp=286&maxhr=200&hrz=145,156,162,170. Applied straight away; a note says what changed.
+function applyNolioSettings(ftp: number, maxHr: number, zones: number[]): void {
   const next = { ...settings };
   if (ftp >= 50 && ftp <= 600) next.ftp = Math.round(ftp);
   if (maxHr >= 120 && maxHr <= 230) next.maxHr = Math.round(maxHr);
@@ -200,6 +213,10 @@ if (linkedCurves.best || linkedCurves.dated.length) {
     saveSettings(settings);
     showBanner(`Settings updated from Nolio: ${changed.join(', ')}.`);
   }
+}
+{
+  const q = new URLSearchParams(location.hash.slice(1));
+  applyNolioSettings(Number(q.get('ftp')), Number(q.get('maxhr')), parseZoneStarts(q.get('hrz') ?? ''));
   for (const k of ['ftp', 'maxhr', 'hrz']) q.delete(k);
   if (['ftp', 'maxhr', 'hrz'].some((k) => new URLSearchParams(location.hash.slice(1)).has(k))) {
     history.replaceState(null, '', location.pathname + location.search + (q.size ? `#${q}` : ''));
@@ -208,6 +225,8 @@ if (linkedCurves.best || linkedCurves.dated.length) {
 // A workout in the link (#w=...) becomes today's workout: one click to start.
 // It is kept for the day, so the tile stays ready, and other open Trainic tabs pick it up.
 const TODAY_KEY = 'trainic.today';
+let nolioState: '' | 'loading' | string = ''; // '', loading, or what went wrong
+let nolioSyncedAt = 0;
 const localDate = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD
 try {
   const q = new URLSearchParams(location.hash.slice(1));
@@ -257,7 +276,9 @@ function renderToday(): void {
     $('today-sub').textContent = 'Nothing planned today.';
     $('today-profile').replaceChildren();
   } else {
-    $('today-sub').textContent = 'Not loaded yet. Ask Claude “my ride”.';
+    $('today-sub').textContent = nolioState === 'loading' ? 'Loading from Nolio…'
+      : nolioState ? nolioState
+      : hasExtension() ? 'Not loaded yet.' : 'Not loaded yet. Ask Claude “my ride”.';
     $('today-profile').replaceChildren();
   }
 }
@@ -276,7 +297,28 @@ function workoutSummary(w: Workout): string {
 $('today').onclick = () => {
   const today = todaysWorkout();
   if (today) startRide(today);
+  else if (hasExtension() && nolioState !== 'loading') syncFromNolio();
 };
+
+// With the Trainic extension, today's workout, FTP and heart rate zones come straight from
+// Nolio: when Trainic opens, and again when you come back to it after a while.
+async function syncFromNolio(): Promise<void> {
+  if (!hasExtension() || recorder) return;
+  nolioSyncedAt = Date.now();
+  nolioState = 'loading';
+  renderToday();
+  const res = await fetchToday(localDate());
+  nolioState = res.ok ? '' : res.error ?? 'Nolio could not be read.';
+  if (res.ok) {
+    if (res.w && workoutFromLink(`#w=${res.w}`)) localStorage.setItem(TODAY_KEY, JSON.stringify({ date: localDate(), w: res.w }));
+    else if (res.none) localStorage.setItem(TODAY_KEY, JSON.stringify({ date: localDate(), none: true }));
+    if (!recorder) applyNolioSettings(res.ftp ?? 0, res.maxhr ?? 0, parseZoneStarts((res.hrz ?? []).join(',')));
+  }
+  if (!recorder) renderToday();
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && !recorder && Date.now() - nolioSyncedAt > 10 * 60_000) syncFromNolio();
+});
 window.addEventListener('storage', (e) => e.key === TODAY_KEY && !recorder && renderToday());
 $('workout').onclick = () => openLibrary();
 $('open-history').onclick = () => {
@@ -325,7 +367,9 @@ const openSettings = () => {
   $<HTMLInputElement>('resistance').value = String(settings.resistance);
   $<HTMLInputElement>('hrgauge').checked = settings.hrGauge;
   $<HTMLInputElement>('rpmgauge').checked = settings.rpmGauge;
+  $<HTMLInputElement>('autocal').checked = settings.autoCalibrate !== false;
   $('resistance-value').textContent = String(settings.resistance);
+  showTrainerMode();
   $('shortcut-list').replaceChildren(...SHORTCUTS.map(({ id, keys, what }) => {
     const label = document.createElement('label');
     label.className = 'check';
@@ -390,6 +434,7 @@ $('pause-settings').onclick = openSettings;
 
 $<HTMLDialogElement>('settings').addEventListener('close', () => {
   const dialog = $<HTMLDialogElement>('settings');
+  resistancePreview = null;
   if (dialog.returnValue !== 'save') return;
   settings = {
     ftp: Number($<HTMLInputElement>('ftp').value) || settings.ftp,
@@ -398,6 +443,7 @@ $<HTMLDialogElement>('settings').addEventListener('close', () => {
     resistance: Number($<HTMLInputElement>('resistance').value),
     hrGauge: $<HTMLInputElement>('hrgauge').checked,
     rpmGauge: $<HTMLInputElement>('rpmgauge').checked,
+    autoCalibrate: $<HTMLInputElement>('autocal').checked,
     shortcutsOff: [...document.querySelectorAll<HTMLInputElement>('#shortcut-list input')]
       .filter((b) => !b.checked)
       .map((b) => b.dataset.shortcut as ShortcutId),
@@ -407,8 +453,26 @@ $<HTMLDialogElement>('settings').addEventListener('close', () => {
   else showHome();
 });
 
-$<HTMLInputElement>('resistance').oninput = () =>
-  ($('resistance-value').textContent = $<HTMLInputElement>('resistance').value);
+// Moving the slider during a ride changes the trainer right away; Cancel puts it back.
+let resistancePreview: number | null = null;
+$<HTMLInputElement>('resistance').oninput = () => {
+  const v = $<HTMLInputElement>('resistance').value;
+  $('resistance-value').textContent = v;
+  resistancePreview = Number(v);
+};
+
+/** Under the slider: how the trainer gets the resistance, and its last answer. */
+function showTrainerMode(): void {
+  const mode = resistanceMode();
+  const a = lastAnswer;
+  const how = mode === 'level' ? 'Sent to the trainer as a brake level' : mode === 'slope' ? 'Sent to the trainer as a virtual slope' : 'Trainer not connected';
+  const answer = !a || mode === 'none' ? '' : a.ok ? ` · last command (${a.op}) accepted` : ` · trainer refused ${a.op} (${CODE_TEXT[a.code] ?? `code ${a.code}`})`;
+  $('trainer-mode').textContent = how + answer;
+}
+const CODE_TEXT: Record<number, string> = { 2: 'not supported', 3: 'invalid value', 4: 'failed', 5: 'control not permitted' };
+onAnswer(() => {
+  if ($<HTMLDialogElement>('settings').open) showTrainerMode();
+});
 
 // ---------- Ride ----------
 
@@ -448,7 +512,93 @@ function driveTrainer(seconds: number): void {
   const k = softStart();
   const w = targetWatts(seconds);
   if (w !== null && k > 0) setTargetPower(w * (0.5 + 0.5 * k));
-  else setResistance(w !== null ? 0 : settings.resistance * k);
+  else setResistance(w !== null ? 0 : (resistancePreview ?? settings.resistance) * k);
+}
+
+// ---------- Calibration offer at 10 min ----------
+// From 9:50 a countdown asks to stop pedalling to calibrate. Stopping (within 20 s after
+// 10:00) starts a spin-down: speed up to the trainer's speed, then coast. Pedalling on skips
+// it. In a workout it waits for the first block under 80% FTP after 10 min. Once per ride.
+const CAL_AT = 600;
+const CAL_LEAD = 10;
+const CAL_WINDOW = 20;
+type AutoCal = { phase: 'offer'; startedAt: number } | { phase: 'run'; step: CalStep | null } | { phase: 'end'; text: string; until: number };
+let autoCal: AutoCal | null = null;
+let autoCalDone = false;
+let autoCalStart = CAL_AT;
+
+function easyHere(seconds: number): boolean {
+  if (!workout) return true;
+  const at = stepAt(workout, seconds);
+  if (!at) return true; // after the plan: free ride
+  const s = workout.steps[at.index];
+  if (s.free) return true;
+  const [a, b] = stepWatts(workout, s, settings.ftp);
+  return Math.max(a, b) < settings.ftp * 0.8; // below 80% FTP is easy enough to calibrate
+}
+
+function endAutoCal(): void {
+  if (autoCal?.phase === 'run') cancelCalibration();
+  autoCal = null;
+  autoCalDone = true;
+}
+
+function tickAutoCal(seconds: number): void {
+  if (!recorder) return;
+  const cadence = getReading('cadence') ?? 0;
+  if (!autoCal) {
+    if (autoCalDone || settings.autoCalibrate === false || !canControl() || recorder.state !== 'running') return;
+    if (seconds < CAL_AT - CAL_LEAD || !easyHere(seconds)) return;
+    autoCalStart = Math.max(CAL_AT, seconds + CAL_LEAD);
+    autoCal = { phase: 'offer', startedAt: seconds };
+  }
+  if (autoCal.phase === 'offer') {
+    if (seconds > autoCalStart + CAL_WINDOW || (seconds >= autoCalStart - CAL_LEAD && !easyHere(seconds) && workout)) return endAutoCal();
+    if (cadence < 5) {
+      autoCal = { phase: 'run', step: null };
+      calibrate((step) => {
+        if (autoCal?.phase !== 'run') return;
+        if (step.step === 'speedup' || step.step === 'coast') autoCal.step = step;
+        else {
+          const text = step.step === 'done' ? 'Calibrated ✓' : step.step === 'unsupported' ? 'Your trainer calibrates itself' : step.step === 'nocontrol' ? 'Trainer not connected' : 'Calibration failed';
+          autoCal = { phase: 'end', text, until: performance.now() + 4000 };
+          autoCalDone = true;
+        }
+      });
+    }
+  }
+  if (autoCal?.phase === 'end' && performance.now() > autoCal.until) {
+    autoCal = null;
+  }
+}
+
+function renderAutoCal(seconds: number): void {
+  const box = $('cal-overlay');
+  $('dash').classList.toggle('calibrating', !!autoCal);
+  box.hidden = !autoCal;
+  if (!autoCal) return;
+  let big = '';
+  let main = '';
+  let sub = '';
+  if (autoCal.phase === 'offer') {
+    const left = Math.ceil(autoCalStart - seconds);
+    big = left > 0 ? String(left) : '';
+    main = 'Stop pedalling to calibrate';
+    sub = 'Keep pedalling normally to skip';
+  } else if (autoCal.phase === 'run') {
+    const st = autoCal.step;
+    if (st?.step === 'speedup') {
+      big = String(Math.round(getReading('speed') ?? 0));
+      main = `Speed up to ${Math.round(st.high)} km/h`;
+      sub = 'km/h now · then stop pedalling when asked';
+    } else if (st?.step === 'coast') {
+      main = 'Stop pedalling';
+      sub = 'Let the flywheel spin down…';
+    } else main = 'Starting…';
+  } else main = autoCal.text;
+  $('cal-big').textContent = big;
+  $('cal-main').textContent = main;
+  $('cal-sub').textContent = sub;
 }
 
 // Two beeps around each block change: a small one 3 s before, one on the change.
@@ -499,6 +649,8 @@ $('back').onclick = () => moveInPlan(backStep);
 let freePlan: Workout | null = null;
 
 function startRide(plan: Workout | null, resumeFrom?: RideData): void {
+  autoCal = null;
+  autoCalDone = !!resumeFrom; // offered once per ride, not again on a resumed one
   freePlan = plan && isUnstructured(plan) ? plan : null;
   if (freePlan) plan = null;
   // A copy: skipping a step edits the plan for this ride only.
@@ -592,7 +744,10 @@ function renderRide(): void {
   $('hint').hidden = recorder.state !== 'waiting';
   $('time-sub').textContent = has ? `${st.distanceKm.toFixed(1)} km · TSS ${n(st.tss)}` : '';
 
-  const paused = recorder.state === 'paused' || recorder.state === 'autopaused';
+  tickAutoCal(seconds);
+  renderAutoCal(seconds);
+  // While calibrating, coasting stops the clock but the pause sign stays hidden.
+  const paused = (recorder.state === 'paused' || recorder.state === 'autopaused') && !autoCal;
   $('pause-sign').hidden = !paused;
   $('dash').classList.toggle('paused', paused);
   // Pause (Space or 10 s auto pause) and the menu are independent: a pause only shows the sign.
@@ -823,6 +978,7 @@ function showShortPrompt(show: boolean, rerender = true): void {
 
 function togglePause(): void {
   if (!recorder) return;
+  if (autoCal) endAutoCal();
   if (recorder.state === 'paused') recorder.resume();
   else recorder.pause();
 }
@@ -942,28 +1098,46 @@ async function finishRide(data: RideData, plan: Workout | null = null, debrief?:
   const ride = { id: start.toISOString(), name, title: plan?.name ?? (data.samples.length ? 'Free ride' : 'Ride'), fit, seconds: stats.seconds, avgPower: stats.avgPower, uploaded: false, debrief };
   await saveRide(ride).catch((err) => console.warn('Could not keep the ride in the browser', err));
   clearDraft();
-  downloadFit(ride);
   renderHistory();
+  // What the banner says about the ride; the Nolio part is added once it is sent.
+  let text = `Ride saved: ${formatDuration(stats.seconds)}, ${Math.round(stats.avgPower ?? 0)} W average.`;
+  const actions: [string, () => void][] = [];
   const bests = plan?.test === 'cp5' || plan?.test === 'cpShort' ? cpBests(plan.test, data) : null;
-  if (bests) {
-    showBanner(`Test done: ${bests}.`, [['Download .fit again', () => downloadFit(ride)]]);
-    return;
-  }
   const ftp = plan?.test === 'ramp' || plan?.test === 'ftp20' ? ftpFromTest(plan.test, data) : null;
-  if (ftp) {
-    showBanner(`Test done: your FTP is about ${ftp} W (now ${settings.ftp} W).`, [
-      [`Use ${ftp} W`, () => {
-        settings = { ...settings, ftp };
-        saveSettings(settings);
-        hideBanner();
-      }],
-      ['Download .fit again', () => downloadFit(ride)],
-    ]);
+  if (bests) text = `Test done: ${bests}.`;
+  else if (ftp) {
+    text = `Test done: your FTP is about ${ftp} W (now ${settings.ftp} W).`;
+    actions.push([`Use ${ftp} W`, () => {
+      settings = { ...settings, ftp };
+      saveSettings(settings);
+      hideBanner();
+    }]);
+  }
+  if (!hasExtension()) {
+    // No extension: the .fit downloads, to drop into Nolio by hand.
+    downloadFit(ride);
+    showBanner(text, [...actions, ['Download .fit again', () => downloadFit(ride)]]);
     return;
   }
-  showBanner(`Ride saved: ${formatDuration(stats.seconds)}, ${Math.round(stats.avgPower ?? 0)} W average.`, [
-    ['Download again', () => downloadFit(ride)],
-  ]);
+  showBanner(`${text} Sending to Nolio…`, actions);
+  sendToNolio(ride, text, actions);
+}
+
+/** Send a saved ride to Nolio (Trainic extension). If it fails, the .fit downloads as a backup. */
+async function sendToNolio(ride: SavedRide, text: string, actions: [string, () => void][] = []): Promise<void> {
+  const res = await uploadToNolio(ride.name, ride.fit, new Date(ride.id).toLocaleDateString('en-CA'));
+  if (res.ok) {
+    ride.uploaded = true;
+    await saveRide(ride).catch(() => undefined);
+    showBanner(`${text} Sent to Nolio ✓`, [...actions, ['Open in Nolio', () => window.open('https://www.nolio.io/calendar/', '_blank')]]);
+  } else {
+    downloadFit(ride);
+    showBanner(`${text} Not sent to Nolio: ${res.error ?? 'unknown error'} The .fit was downloaded.`, [
+      ...actions,
+      ['Retry', () => { showBanner(`${text} Sending to Nolio…`, actions); sendToNolio(ride, text, actions); }],
+    ]);
+  }
+  renderHistory();
 }
 
 /** CP tests: the best average power over the tested durations. */
@@ -1002,6 +1176,7 @@ if (simEnabled()) startSim(settings.ftp);
 else if (!ble.bluetoothAvailable()) $('bt-warning').hidden = false;
 else ble.reconnectRemembered();
 showHome();
+syncFromNolio();
 attachChartHover($('live-chart'), () =>
   recorder ? { samples: recorder.data.samples, workout, laps: recorder.data.laps ?? [], settings } : null);
 
