@@ -15,7 +15,7 @@ import { renderProgress } from './progress';
 import { attachChartHover, refreshChartHover } from './hover';
 import QRCode from 'qrcode';
 import { curvesFromLink, readWorkoutFile, workoutFromLink } from './import';
-import { calibrate, cancelCalibration, releaseControl, setResistance, setTargetPower } from './control';
+import { calibrate, cancelCalibration, lastAnswer, onAnswer, releaseControl, resistanceMode, setResistance, setTargetPower } from './control';
 import { DEMO_WORKOUT, applyIntensity, formatStepDuration, stepPill, backStep, blocks, scaleStep, isUnstructured, stepColor, plannedFtpSeries, skipStep, stepAt, stepWatts, targetAt, targetRange, cadenceRange, renderBlockList, totalSeconds, type Workout } from './workout';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -328,6 +328,7 @@ const openSettings = () => {
   $<HTMLInputElement>('hrgauge').checked = settings.hrGauge;
   $<HTMLInputElement>('rpmgauge').checked = settings.rpmGauge;
   $('resistance-value').textContent = String(settings.resistance);
+  showTrainerMode();
   $('shortcut-list').replaceChildren(...SHORTCUTS.map(({ id, keys, what }) => {
     const label = document.createElement('label');
     label.className = 'check';
@@ -392,6 +393,7 @@ $('pause-settings').onclick = openSettings;
 
 $<HTMLDialogElement>('settings').addEventListener('close', () => {
   const dialog = $<HTMLDialogElement>('settings');
+  resistancePreview = null;
   if (dialog.returnValue !== 'save') return;
   settings = {
     ftp: Number($<HTMLInputElement>('ftp').value) || settings.ftp,
@@ -409,8 +411,26 @@ $<HTMLDialogElement>('settings').addEventListener('close', () => {
   else showHome();
 });
 
-$<HTMLInputElement>('resistance').oninput = () =>
-  ($('resistance-value').textContent = $<HTMLInputElement>('resistance').value);
+// Moving the slider during a ride changes the trainer right away; Cancel puts it back.
+let resistancePreview: number | null = null;
+$<HTMLInputElement>('resistance').oninput = () => {
+  const v = $<HTMLInputElement>('resistance').value;
+  $('resistance-value').textContent = v;
+  resistancePreview = Number(v);
+};
+
+/** Under the slider: how the trainer gets the resistance, and its last answer. */
+function showTrainerMode(): void {
+  const mode = resistanceMode();
+  const a = lastAnswer;
+  const how = mode === 'level' ? 'Sent to the trainer as a brake level' : mode === 'slope' ? 'Sent to the trainer as a virtual slope' : 'Trainer not connected';
+  const answer = !a || mode === 'none' ? '' : a.ok ? ` · last command (${a.op}) accepted` : ` · trainer refused ${a.op} (${CODE_TEXT[a.code] ?? `code ${a.code}`})`;
+  $('trainer-mode').textContent = how + answer;
+}
+const CODE_TEXT: Record<number, string> = { 2: 'not supported', 3: 'invalid value', 4: 'failed', 5: 'control not permitted' };
+onAnswer(() => {
+  if ($<HTMLDialogElement>('settings').open) showTrainerMode();
+});
 
 // ---------- Ride ----------
 
@@ -450,7 +470,7 @@ function driveTrainer(seconds: number): void {
   const k = softStart();
   const w = targetWatts(seconds);
   if (w !== null && k > 0) setTargetPower(w * (0.5 + 0.5 * k));
-  else setResistance(w !== null ? 0 : settings.resistance * k);
+  else setResistance(w !== null ? 0 : (resistancePreview ?? settings.resistance) * k);
 }
 
 // Two beeps around each block change: a small one 3 s before, one on the change.

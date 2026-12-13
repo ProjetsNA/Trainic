@@ -4,8 +4,20 @@
 const FTMS = 0x1826;
 const CONTROL_POINT = 0x2ad9;
 const MACHINE_STATUS = 0x2ada;
+const FEATURE = 0x2acc;
+const RESISTANCE_RANGE = 0x2ad6;
 
-type Wish = { kind: 'power'; watts: number } | { kind: 'grade'; percent: number };
+type Wish =
+  | { kind: 'power'; watts: number }
+  | { kind: 'grade'; percent: number }
+  | { kind: 'level'; level: number }; // 0-100 setting, sent as a target resistance level
+
+// What the trainer says it can do. Resistance outside ERG uses a target resistance
+// level when supported (a direct brake setting, felt at any speed); otherwise a virtual slope.
+let levelSupported = false;
+let levelRange: [number, number] = [0, 100]; // in the trainer's own units (0.1 steps)
+/** Last answer from the trainer to a resistance or ERG command, for Settings. */
+export let lastAnswer: { op: string; ok: boolean; code: number } | null = null;
 
 let cp: BluetoothRemoteGATTCharacteristic | null = null;
 let simulated = false;
@@ -13,6 +25,10 @@ let pending: Wish | null = null;
 let sent: Wish | null = null;
 let writing = false;
 const listeners = new Set<(w: Wish | null) => void>();
+const answerListeners = new Set<() => void>();
+export const onAnswer = (fn: () => void): void => void answerListeners.add(fn);
+/** How resistance is sent: a brake level, or a virtual slope. For Settings. */
+export const resistanceMode = (): 'level' | 'slope' | 'none' => (cp ? (levelSupported ? 'level' : 'slope') : 'none');
 
 /** For ?sim: no real trainer, but the simulator listens to the wishes. */
 export function onWish(fn: (w: Wish | null) => void): void {
@@ -39,6 +55,7 @@ export async function attachControl(server: BluetoothRemoteGATTServer): Promise<
     } catch {
       /* optional: calibration then relies on the control point answers only */
     }
+    await readCapabilities(svc);
     await ch.writeValueWithResponse(new Uint8Array([0x00])); // request control
     await ch.writeValueWithResponse(new Uint8Array([0x07])); // start or resume
     cp = ch;
@@ -49,12 +66,35 @@ export async function attachControl(server: BluetoothRemoteGATTServer): Promise<
   }
 }
 
+async function readCapabilities(svc: BluetoothRemoteGATTService): Promise<void> {
+  try {
+    const f = await (await svc.getCharacteristic(FEATURE)).readValue();
+    const targets = f.byteLength >= 8 ? f.getUint32(4, true) : 0;
+    levelSupported = (targets & (1 << 2)) !== 0; // Resistance Target Setting Supported
+  } catch {
+    levelSupported = false;
+  }
+  if (!levelSupported) return;
+  try {
+    const r = await (await svc.getCharacteristic(RESISTANCE_RANGE)).readValue();
+    const min = r.getInt16(0, true);
+    const max = r.getInt16(2, true);
+    if (max > min) levelRange = [min, max];
+  } catch {
+    /* keep 0-100 */
+  }
+}
+
 export function detachControl(): void {
   cp = null;
 }
 
-const same = (a: Wish | null, b: Wish | null) =>
-  !!a && !!b && a.kind === b.kind && (a.kind === 'power' ? Math.abs(a.watts - (b as typeof a).watts) < 1 : Math.abs(a.percent - (b as typeof a).percent) < 0.05);
+const same = (a: Wish | null, b: Wish | null): boolean => {
+  if (!a || !b || a.kind !== b.kind) return false;
+  if (a.kind === 'power') return Math.abs(a.watts - (b as typeof a).watts) < 1;
+  if (a.kind === 'level') return Math.abs(a.level - (b as typeof a).level) < 0.5;
+  return Math.abs(a.percent - (b as typeof a).percent) < 0.05;
+};
 
 export function setTargetPower(watts: number): void {
   want({ kind: 'power', watts: Math.max(0, Math.round(watts)) });
@@ -62,7 +102,8 @@ export function setTargetPower(watts: number): void {
 
 /** Resistance feel from the 0-100 setting: 25 is flat road, the trainer's usual feel. */
 export function setResistance(level: number): void {
-  want({ kind: 'grade', percent: resistanceToGrade(level) });
+  if (levelSupported) want({ kind: 'level', level: Math.min(100, Math.max(0, level)) });
+  else want({ kind: 'grade', percent: resistanceToGrade(level) });
 }
 
 export function resistanceToGrade(level: number): number {
@@ -99,6 +140,14 @@ async function flush(): Promise<void> {
 }
 
 function encode(w: Wish): ArrayBuffer {
+  if (w.kind === 'level') {
+    // 0 -> the trainer's lightest, 25 -> a quarter of its range, 100 -> its heaviest.
+    const [min, max] = levelRange;
+    const b = new DataView(new ArrayBuffer(3));
+    b.setUint8(0, 0x04); // set target resistance level (sint16, 0.1 steps; some trainers read uint8)
+    b.setInt16(1, Math.round(min + ((max - min) * w.level) / 100), true);
+    return b.buffer;
+  }
   const b = new DataView(new ArrayBuffer(w.kind === 'power' ? 3 : 7));
   if (w.kind === 'power') {
     b.setUint8(0, 0x05); // set target power
@@ -170,7 +219,24 @@ export function cancelCalibration(): void {
 }
 
 // Control point answer: 0x80, op code, result (1 = success), then parameters.
+const OPS: Record<number, string> = { 0x00: 'control', 0x04: 'resistance', 0x05: 'erg', 0x07: 'start', 0x11: 'slope' };
 function onControlAnswer(v: DataView): void {
+  if (v.byteLength >= 3 && v.getUint8(0) === 0x80 && v.getUint8(1) !== 0x13) {
+    const op = v.getUint8(1);
+    const code = v.getUint8(2);
+    lastAnswer = { op: OPS[op] ?? `0x${op.toString(16)}`, ok: code === 0x01, code };
+    answerListeners.forEach((fn) => fn());
+    // Resistance level refused: switch to the virtual slope and send the wish again.
+    if (op === 0x04 && code !== 0x01 && levelSupported) {
+      levelSupported = false;
+      if (pending?.kind === 'level') pending = { kind: 'grade', percent: resistanceToGrade(pending.level) };
+      sent = null;
+      flush();
+    }
+    // Control lost (another app took it, or the trainer reset): ask again.
+    if (code === 0x05 && cp) cp.writeValueWithResponse(new Uint8Array([0x00])).then(() => { sent = null; flush(); }).catch(() => undefined);
+    return;
+  }
   if (!calibrating || v.byteLength < 3 || v.getUint8(0) !== 0x80 || v.getUint8(1) !== 0x13) return;
   const result = v.getUint8(2);
   if (result === 0x02) return calReport({ step: 'unsupported' });
