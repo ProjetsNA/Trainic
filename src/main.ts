@@ -836,8 +836,7 @@ function stepAverage(key: string): string {
 
 /**
  * One label per segment of the set: the average of every interval ridden so far
- * (the one under way updating live). Rests get none: in a set that alternates
- * efforts, the easier steps of the pattern are rests.
+ * (the one under way updating live). Rests get none.
  */
 function setAverages(plan: Workout, block: { steps: Workout['steps'] }, first: number, n: number, o: number, now: string): string[] {
   if (first !== setFirst) {
@@ -845,9 +844,9 @@ function setAverages(plan: Workout, block: { steps: Workout['steps'] }, first: n
     setAvgs.clear();
   }
   if (now) setAvgs.set(o, now);
-  const mean = block.steps.map((s) => { const [a, b] = stepWatts(plan, s, settings.ftp); return (a + b) / 2; });
-  const hardest = Math.max(...mean);
-  const isRest = (i: number) => block.steps.length > 1 && mean[i % block.steps.length] < hardest;
+  // Easy steps (below 75% of FTP, or free) are rests: no average. Over-unders keep both.
+  const easy = block.steps.map((s) => { const [a, b] = stepWatts(plan, s, settings.ftp); return s.free || (a + b) / 2 < 0.75 * settings.ftp; });
+  const isRest = (i: number) => easy[i % block.steps.length];
   return Array.from({ length: n }, (_, i) => (isRest(i) ? '' : setAvgs.get(first + i) ?? ''));
 }
 
