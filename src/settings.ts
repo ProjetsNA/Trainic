@@ -33,7 +33,7 @@ export const SHORTCUTS: { id: ShortcutId; keys: string; what: string }[] = [
 export const shortcutOn = (s: Settings, id: ShortcutId): boolean => !s.shortcutsOff.includes(id);
 
 const KEY = 'trainic.settings';
-const DEFAULTS: Settings = { ftp: 250, maxHr: 185, hrZoneStarts: [], resistance: 25, hrGauge: false, rpmGauge: false, autoCalibrate: true, shortcutsOff: [] };
+const DEFAULTS: Settings = { ftp: 200, maxHr: 185, hrZoneStarts: [], resistance: 25, hrGauge: false, rpmGauge: false, autoCalibrate: true, shortcutsOff: [] };
 
 export function loadSettings(): Settings {
   try {

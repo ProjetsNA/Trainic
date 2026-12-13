@@ -50,3 +50,10 @@ export function uploadToNolio(name: string, fit: Uint8Array, date: string): Prom
   for (let i = 0; i < fit.length; i += 0x8000) bin += String.fromCharCode(...fit.subarray(i, i + 0x8000));
   return ask<NolioUpload>('upload', { name, fit: btoa(bin), date }, 120000);
 }
+
+/** The extension's "Refresh from Nolio" button. */
+export function onRefreshRequest(fn: () => void): void {
+  window.addEventListener('message', (e) => {
+    if (e.source === window && e.data?.trainic === 'ext' && e.data.type === 'refresh' && !e.data.id) fn();
+  });
+}

@@ -15,7 +15,7 @@ import { renderProgress } from './progress';
 import { attachChartHover, refreshChartHover } from './hover';
 import QRCode from 'qrcode';
 import { curvesFromLink, readWorkoutFile, workoutFromLink } from './import';
-import { fetchToday, hasExtension, uploadToNolio } from './nolio';
+import { fetchToday, hasExtension, onRefreshRequest, uploadToNolio } from './nolio';
 import { calibrate, canControl, cancelCalibration, type CalStep, lastAnswer, onAnswer, releaseControl, resistanceMode, setResistance, setTargetPower } from './control';
 import { DEMO_WORKOUT, applyIntensity, formatStepDuration, stepPill, backStep, blocks, scaleStep, isUnstructured, stepColor, plannedFtpSeries, skipStep, stepAt, stepWatts, targetAt, targetRange, cadenceRange, renderBlockList, totalSeconds, type Workout } from './workout';
 
@@ -198,7 +198,7 @@ if (linkedCurves.best || linkedCurves.dated.length) {
   showBanner('Best power curves loaded from Nolio.');
 }
 // Settings from Nolio (Nolio is the source of truth), from the Trainic extension or from the
-// link: #ftp=286&maxhr=200&hrz=145,156,162,170. Applied straight away; a note says what changed.
+// link: #ftp=200&maxhr=185&hrz=111,130,148,167. Applied straight away; a note says what changed.
 function applyNolioSettings(ftp: number, maxHr: number, zones: number[]): void {
   const next = { ...settings };
   if (ftp >= 50 && ftp <= 600) next.ftp = Math.round(ftp);
@@ -319,6 +319,7 @@ async function syncFromNolio(): Promise<void> {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && !recorder && Date.now() - nolioSyncedAt > 10 * 60_000) syncFromNolio();
 });
+onRefreshRequest(() => syncFromNolio());
 window.addEventListener('storage', (e) => e.key === TODAY_KEY && !recorder && renderToday());
 $('workout').onclick = () => openLibrary();
 $('open-history').onclick = () => {
