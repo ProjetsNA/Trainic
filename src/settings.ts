@@ -11,6 +11,8 @@ export interface Settings {
   hrGauge: boolean;
   /** Show cadence on a small gauge. It also shows by itself when a workout block prescribes a cadence. */
   rpmGauge: boolean;
+  /** Offer a spin-down calibration at 10 min into a ride (stop pedalling to accept). */
+  autoCalibrate: boolean;
   /** Keyboard shortcuts turned off in settings (all on by default). */
   shortcutsOff: ShortcutId[];
 }
@@ -31,7 +33,7 @@ export const SHORTCUTS: { id: ShortcutId; keys: string; what: string }[] = [
 export const shortcutOn = (s: Settings, id: ShortcutId): boolean => !s.shortcutsOff.includes(id);
 
 const KEY = 'trainic.settings';
-const DEFAULTS: Settings = { ftp: 250, maxHr: 185, hrZoneStarts: [], resistance: 25, hrGauge: false, rpmGauge: false, shortcutsOff: [] };
+const DEFAULTS: Settings = { ftp: 250, maxHr: 185, hrZoneStarts: [], resistance: 25, hrGauge: false, rpmGauge: false, autoCalibrate: true, shortcutsOff: [] };
 
 export function loadSettings(): Settings {
   try {

@@ -16,7 +16,7 @@ export function startSim(ftp: number): void {
   setInterval(() => {
     t++;
     // Pedal for 5 minutes, then coast 6 s, to show the auto pause.
-    const coasting = t % 300 > 294;
+    const coasting = t % 300 > 294 || (window as { simCoast?: boolean }).simCoast === true;
     const target = (erg ?? ftp * (0.6 + 0.25 * Math.sin(t / 90))) + (Math.random() - 0.5) * (erg ? 8 : 30);
     power = coasting ? 0 : power + (target - power) * 0.3;
     hr += ((coasting ? 100 : 95 + power * 0.28) - hr) * 0.03;

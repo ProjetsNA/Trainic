@@ -15,7 +15,7 @@ import { renderProgress } from './progress';
 import { attachChartHover, refreshChartHover } from './hover';
 import QRCode from 'qrcode';
 import { curvesFromLink, readWorkoutFile, workoutFromLink } from './import';
-import { calibrate, cancelCalibration, lastAnswer, onAnswer, releaseControl, resistanceMode, setResistance, setTargetPower } from './control';
+import { calibrate, canControl, cancelCalibration, type CalStep, lastAnswer, onAnswer, releaseControl, resistanceMode, setResistance, setTargetPower } from './control';
 import { DEMO_WORKOUT, applyIntensity, formatStepDuration, stepPill, backStep, blocks, scaleStep, isUnstructured, stepColor, plannedFtpSeries, skipStep, stepAt, stepWatts, targetAt, targetRange, cadenceRange, renderBlockList, totalSeconds, type Workout } from './workout';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -327,6 +327,7 @@ const openSettings = () => {
   $<HTMLInputElement>('resistance').value = String(settings.resistance);
   $<HTMLInputElement>('hrgauge').checked = settings.hrGauge;
   $<HTMLInputElement>('rpmgauge').checked = settings.rpmGauge;
+  $<HTMLInputElement>('autocal').checked = settings.autoCalibrate !== false;
   $('resistance-value').textContent = String(settings.resistance);
   showTrainerMode();
   $('shortcut-list').replaceChildren(...SHORTCUTS.map(({ id, keys, what }) => {
@@ -402,6 +403,7 @@ $<HTMLDialogElement>('settings').addEventListener('close', () => {
     resistance: Number($<HTMLInputElement>('resistance').value),
     hrGauge: $<HTMLInputElement>('hrgauge').checked,
     rpmGauge: $<HTMLInputElement>('rpmgauge').checked,
+    autoCalibrate: $<HTMLInputElement>('autocal').checked,
     shortcutsOff: [...document.querySelectorAll<HTMLInputElement>('#shortcut-list input')]
       .filter((b) => !b.checked)
       .map((b) => b.dataset.shortcut as ShortcutId),
@@ -473,6 +475,92 @@ function driveTrainer(seconds: number): void {
   else setResistance(w !== null ? 0 : (resistancePreview ?? settings.resistance) * k);
 }
 
+// ---------- Calibration offer at 10 min ----------
+// From 9:50 a countdown asks to stop pedalling to calibrate. Stopping (within 20 s after
+// 10:00) starts a spin-down: speed up to the trainer's speed, then coast. Pedalling on skips
+// it. In a workout it waits for the first block under 80% FTP after 10 min. Once per ride.
+const CAL_AT = 600;
+const CAL_LEAD = 10;
+const CAL_WINDOW = 20;
+type AutoCal = { phase: 'offer'; startedAt: number } | { phase: 'run'; step: CalStep | null } | { phase: 'end'; text: string; until: number };
+let autoCal: AutoCal | null = null;
+let autoCalDone = false;
+let autoCalStart = CAL_AT;
+
+function easyHere(seconds: number): boolean {
+  if (!workout) return true;
+  const at = stepAt(workout, seconds);
+  if (!at) return true; // after the plan: free ride
+  const s = workout.steps[at.index];
+  if (s.free) return true;
+  const [a, b] = stepWatts(workout, s, settings.ftp);
+  return Math.max(a, b) < settings.ftp * 0.8; // below 80% FTP is easy enough to calibrate
+}
+
+function endAutoCal(): void {
+  if (autoCal?.phase === 'run') cancelCalibration();
+  autoCal = null;
+  autoCalDone = true;
+}
+
+function tickAutoCal(seconds: number): void {
+  if (!recorder) return;
+  const cadence = getReading('cadence') ?? 0;
+  if (!autoCal) {
+    if (autoCalDone || settings.autoCalibrate === false || !canControl() || recorder.state !== 'running') return;
+    if (seconds < CAL_AT - CAL_LEAD || !easyHere(seconds)) return;
+    autoCalStart = Math.max(CAL_AT, seconds + CAL_LEAD);
+    autoCal = { phase: 'offer', startedAt: seconds };
+  }
+  if (autoCal.phase === 'offer') {
+    if (seconds > autoCalStart + CAL_WINDOW || (seconds >= autoCalStart - CAL_LEAD && !easyHere(seconds) && workout)) return endAutoCal();
+    if (cadence < 5) {
+      autoCal = { phase: 'run', step: null };
+      calibrate((step) => {
+        if (autoCal?.phase !== 'run') return;
+        if (step.step === 'speedup' || step.step === 'coast') autoCal.step = step;
+        else {
+          const text = step.step === 'done' ? 'Calibrated ✓' : step.step === 'unsupported' ? 'Your trainer calibrates itself' : step.step === 'nocontrol' ? 'Trainer not connected' : 'Calibration failed';
+          autoCal = { phase: 'end', text, until: performance.now() + 4000 };
+          autoCalDone = true;
+        }
+      });
+    }
+  }
+  if (autoCal?.phase === 'end' && performance.now() > autoCal.until) {
+    autoCal = null;
+  }
+}
+
+function renderAutoCal(seconds: number): void {
+  const box = $('cal-overlay');
+  $('dash').classList.toggle('calibrating', !!autoCal);
+  box.hidden = !autoCal;
+  if (!autoCal) return;
+  let big = '';
+  let main = '';
+  let sub = '';
+  if (autoCal.phase === 'offer') {
+    const left = Math.ceil(autoCalStart - seconds);
+    big = left > 0 ? String(left) : '';
+    main = 'Stop pedalling to calibrate';
+    sub = 'Keep pedalling normally to skip';
+  } else if (autoCal.phase === 'run') {
+    const st = autoCal.step;
+    if (st?.step === 'speedup') {
+      big = String(Math.round(getReading('speed') ?? 0));
+      main = `Speed up to ${Math.round(st.high)} km/h`;
+      sub = 'km/h now · then stop pedalling when asked';
+    } else if (st?.step === 'coast') {
+      main = 'Stop pedalling';
+      sub = 'Let the flywheel spin down…';
+    } else main = 'Starting…';
+  } else main = autoCal.text;
+  $('cal-big').textContent = big;
+  $('cal-main').textContent = main;
+  $('cal-sub').textContent = sub;
+}
+
 // Two beeps around each block change: a small one 3 s before, one on the change.
 let beepedAt = -1;
 function beepForBlocks(t: number): void {
@@ -521,6 +609,8 @@ $('back').onclick = () => moveInPlan(backStep);
 let freePlan: Workout | null = null;
 
 function startRide(plan: Workout | null, resumeFrom?: RideData): void {
+  autoCal = null;
+  autoCalDone = !!resumeFrom; // offered once per ride, not again on a resumed one
   freePlan = plan && isUnstructured(plan) ? plan : null;
   if (freePlan) plan = null;
   // A copy: skipping a step edits the plan for this ride only.
@@ -614,7 +704,10 @@ function renderRide(): void {
   $('hint').hidden = recorder.state !== 'waiting';
   $('time-sub').textContent = has ? `${st.distanceKm.toFixed(1)} km · TSS ${n(st.tss)}` : '';
 
-  const paused = recorder.state === 'paused' || recorder.state === 'autopaused';
+  tickAutoCal(seconds);
+  renderAutoCal(seconds);
+  // While calibrating, coasting stops the clock but the pause sign stays hidden.
+  const paused = (recorder.state === 'paused' || recorder.state === 'autopaused') && !autoCal;
   $('pause-sign').hidden = !paused;
   $('dash').classList.toggle('paused', paused);
   // Pause (Space or 10 s auto pause) and the menu are independent: a pause only shows the sign.
@@ -845,6 +938,7 @@ function showShortPrompt(show: boolean, rerender = true): void {
 
 function togglePause(): void {
   if (!recorder) return;
+  if (autoCal) endAutoCal();
   if (recorder.state === 'paused') recorder.resume();
   else recorder.pause();
 }
