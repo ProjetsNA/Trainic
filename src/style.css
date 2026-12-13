@@ -421,10 +421,11 @@ kbd { min-width: 3.2em; text-align: center; padding: 2px 6px; border: 1px solid 
 
 /* ---------- Battery ---------- */
 .battery { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 0.9rem; white-space: nowrap; }
-.bat-body { position: relative; width: 24px; height: 12px; border: 1.5px solid currentColor; border-radius: 3px; padding: 1.5px; box-sizing: border-box; }
+.bat-body { position: relative; height: 12px; border: 1.5px solid currentColor; border-radius: 3px; padding: 1.5px; box-sizing: border-box; }
 .bat-body::after { content: ''; position: absolute; right: -4px; top: 3px; width: 2px; height: 4px; background: currentColor; border-radius: 0 1px 1px 0; }
-.bat-fill { display: block; height: 100%; background: currentColor; border-radius: 1px; }
-.battery.charging .bat-fill { background: #22c55e; }
+.bat-body { display: flex; gap: 1.5px; }
+.bat-bar { width: 4px; height: 100%; border-radius: 0.5px; }
+.bat-bar.on { background: currentColor; }
 .battery.low { color: #ef4444; }
 .bat-bolt { font-size: 0.8rem; margin-left: -2px; }
 .ride-menu .battery { margin-right: 6px; }
