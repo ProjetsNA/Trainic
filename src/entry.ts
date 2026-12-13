@@ -3,6 +3,9 @@ import './style.css';
 
 const screenId = new URLSearchParams(location.search).get('screen');
 if (screenId) {
+  // Added to the home screen, the phone screen must reopen on this very link (the app's
+  // manifest would send it to the start page instead), so it goes without the manifest.
+  document.querySelector('link[rel="manifest"]')?.remove();
   import('./remote').then(({ runPhoneScreen }) => {
     document.body.replaceChildren();
     const root = document.createElement('main');

@@ -258,6 +258,8 @@ body.mini {
 .phone-status { text-align: center; min-height: 1.2em; }
 .phone-awake { text-align: center; color: #eab308; font-size: 0.9em; }
 .phone-awake[hidden] { display: none; }
+.phone-full { text-align: center; color: var(--muted); font-size: 0.85em; }
+.phone-full[hidden] { display: none; }
 
 /* ---------- Home tiles ---------- */
 .tiles { flex: 1; display: grid; grid-template-columns: repeat(3, min(300px, 29vw)); grid-auto-rows: 160px; gap: 18px; align-content: center; justify-content: center; }

@@ -143,6 +143,7 @@ export function runPhoneScreen(id: string, root: HTMLElement): void {
       <div class="phone-time" data-time>0:00</div>
       <div class="phone-status" data-status>Looking for Trainic on your Mac…</div>
       <div class="phone-awake" data-awake hidden>Tap the screen to keep it on</div>
+      <div class="phone-full" data-full hidden>Full screen: Share ⬆︎ › Add to Home Screen, then open Trainic from there</div>
       <div class="pause-sign phone-pause" data-pause hidden><span></span><span></span></div>
     </div>`;
   const q = (sel: string) => root.querySelector<HTMLElement>(sel)!;
@@ -156,7 +157,17 @@ export function runPhoneScreen(id: string, root: HTMLElement): void {
   let live: DataConnection | null = null;
   let gotData = false;
   // Tap anywhere: pause, or lift the pause (the clock restarts on the next pedal stroke).
+  // Full screen: where the browser allows it (Android), the first tap goes full screen
+  // (that tap doesn't pause). iPhone Safari doesn't let a page go full screen: there,
+  // opening it from the home screen drops Safari's bars, so say how once.
+  const canFull = document.fullscreenEnabled && !!document.documentElement.requestFullscreen;
+  const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
+  q('[data-full]').hidden = canFull || standalone || !/iPhone|iPod/.test(navigator.userAgent);
   root.addEventListener('click', () => {
+    if (canFull && !document.fullscreenElement) {
+      document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => undefined);
+      return;
+    }
     // A tap made only to keep the screen on doesn't pause.
     if (!q('[data-awake]').hidden) return;
     if (live?.open) live.send({ cmd: 'pause' });
@@ -171,6 +182,7 @@ export function runPhoneScreen(id: string, root: HTMLElement): void {
     c.on('data', (raw) => {
       const d = raw as ScreenState;
       if (!gotData) q('[data-status]').textContent = '';
+      q('[data-full]').hidden = true;
       gotData = true;
       q('[data-power]').textContent = fmt(d.power);
       q('[data-power-tile]').style.background = d.zoneColor && !d.paused ? d.zoneColor : '';
