@@ -14,7 +14,7 @@ No password or API key: it uses your normal Nolio sign-in. Nothing is stored by 
 
 1. Download `trainic-extension.zip` and unzip it.
 2. In Chrome open `chrome://extensions` and turn on **Developer mode** (top right).
-3. Click **Load unpacked** and pick the unzipped `extension` folder.
+3. Click **Load unpacked** and pick the unzipped folder (the one that holds `manifest.json`).
 4. Pin it: puzzle icon in the toolbar, then the pin next to "Trainic for Nolio".
 5. Make sure you are signed in at nolio.io in the same Chrome.
 
