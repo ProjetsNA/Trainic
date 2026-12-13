@@ -14,7 +14,9 @@ export function renderProgress(root: HTMLElement, p: BlockProgress | null): void
   if (segs.children.length !== p.segs.length) {
     segs.replaceChildren(...p.segs.map(() => {
       const seg = document.createElement('span');
-      seg.append(document.createElement('u'), document.createElement('i'));
+      const avg = document.createElement('b');
+      avg.className = 'seg-avg';
+      seg.append(document.createElement('u'), document.createElement('i'), avg);
       return seg;
     }));
   }
@@ -26,5 +28,7 @@ export function renderProgress(root: HTMLElement, p: BlockProgress | null): void
     fill.style.background = s.color;
     fill.style.width = `${(s.fill * 100).toFixed(2)}%`;
     seg.classList.toggle('done', s.fill >= 1);
+    // Average power of each interval of the set, centred in its segment.
+    (seg.children[2] as HTMLElement).textContent = p.avgs?.[i] ?? '';
   });
 }

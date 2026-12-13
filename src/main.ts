@@ -650,6 +650,10 @@ $('back').onclick = () => moveInPlan(backStep);
 let freePlan: Workout | null = null;
 
 function startRide(plan: Workout | null, resumeFrom?: RideData): void {
+  // Interval averages start afresh with each ride.
+  stepKey = '';
+  setFirst = -1;
+  setAvgs.clear();
   autoCal = null;
   autoCalDone = !!resumeFrom; // offered once per ride, not again on a resumed one
   freePlan = plan && isUnstructured(plan) ? plan : null;
@@ -801,6 +805,47 @@ function nextStep(w: Workout, at: { index: number; start: number }, t: number): 
   };
 }
 
+// Where the step under way began in the recorded samples, for its average power.
+// A new step (or Back restarting this one) starts a new average.
+let stepKey = '';
+let stepFrom = 0;
+// Averages of this set's intervals, by planned step, kept until the next set begins.
+let setFirst = -1;
+const setAvgs = new Map<number, string>();
+
+function stepAverage(key: string): string {
+  if (!recorder) return '';
+  const samples = recorder.data.samples;
+  if (key !== stepKey || stepFrom > samples.length) {
+    stepKey = key;
+    stepFrom = samples.length;
+  }
+  let sum = 0;
+  let count = 0;
+  for (let i = stepFrom; i < samples.length; i++) {
+    const w = samples[i].power;
+    if (w !== null) { sum += w; count++; }
+  }
+  return count >= 3 ? String(Math.round(sum / count)) : '';
+}
+
+/**
+ * One label per segment of the set: the average of every interval ridden so far
+ * (the one under way updating live). Rests get none: in a set that alternates
+ * efforts, the easier steps of the pattern are rests.
+ */
+function setAverages(plan: Workout, block: { steps: Workout['steps'] }, first: number, n: number, o: number, now: string): string[] {
+  if (first !== setFirst) {
+    setFirst = first;
+    setAvgs.clear();
+  }
+  if (now) setAvgs.set(o, now);
+  const mean = block.steps.map((s) => { const [a, b] = stepWatts(plan, s, settings.ftp); return (a + b) / 2; });
+  const hardest = Math.max(...mean);
+  const isRest = (i: number) => block.steps.length > 1 && mean[i % block.steps.length] < hardest;
+  return Array.from({ length: n }, (_, i) => (isRest(i) ? '' : setAvgs.get(first + i) ?? ''));
+}
+
 function blockProgress(w: Workout, t: number): BlockProgress | null {
   const at = stepAt(w, t);
   if (!at) return null;
@@ -854,6 +899,7 @@ function blockProgress(w: Workout, t: number): BlockProgress | null {
     rep: block.reps > 1 ? `Rep <b>${rep}/${block.reps}</b>` : '',
     target,
     left: formatDuration(Math.max(0, stepStart + step.seconds - t)),
+    avgs: setAverages(plan, block, first, n, o, stepAverage(`${at.index}:${stepStart}`)),
     note,
     segs,
   };

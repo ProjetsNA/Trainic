@@ -33,6 +33,7 @@ export interface BlockProgress {
   rep: string; // HTML, e.g. "Rep <b>2/3</b>", empty for a single block
   target: string; // HTML: current target in W and % (with where a ramp ends)
   left: string; // countdown of the step under way
+  avgs: string[]; // per segment: average power ridden in that interval (bare), or empty
   note: string; // coach note for this moment, or empty
   segs: { flex: number; color: string; fill: number }[];
 }
