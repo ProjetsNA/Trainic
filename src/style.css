@@ -279,6 +279,7 @@ body.mini {
 .history-list .delete-ride:hover, .history-list .delete-ride.confirm { color: #fff; background: #b91c1c; border-color: #b91c1c; }
 .unfinished { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 14px; border: 1px solid #eab308; border-radius: 10px; }
 .unfinished span { flex: 1; }
+.unfinished .ghost.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 
 /* ---------- Workout profile, interval progress, laps, phone pause ---------- */
 .tile-profile { display: block; width: 100%; }

@@ -84,7 +84,7 @@ async function renderHistory(): Promise<void> {
     text.textContent = `Unfinished ride · ${formatDuration(draft.samples.length)}`;
     const btn = (label: string, primary: boolean, fn: () => void) => {
       const b = document.createElement('button');
-      b.className = primary ? 'choice primary' : 'ghost';
+      b.className = primary ? 'ghost primary' : 'ghost';
       b.textContent = label;
       b.onclick = () => {
         $<HTMLDialogElement>('history-dialog').close();
