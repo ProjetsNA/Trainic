@@ -45,11 +45,13 @@ function deviceChip(kind: ble.Kind): HTMLElement {
   const chip = document.createElement('button');
   chip.className = `chip ${st}`;
   const name = simEnabled() ? 'Simulated' : ble.deviceName(kind);
-  chip.textContent = st === 'on' ? `${label}: ${name}` : st === 'connecting' ? `${label}: connecting…` : `Connect ${label.toLowerCase()}`;
-  chip.title = st === 'on' ? 'Click to pick another device' : '';
-  chip.onclick = () => {
+  const known = ble.rememberedName(kind);
+  chip.textContent = st === 'on' ? `${label}: ${name}` : st === 'connecting' ? `${label}: connecting…` : known ? `Connect ${known}` : `Connect ${label.toLowerCase()}`;
+  chip.title = st === 'on' ? 'Click to pick another device' : known ? 'Shift-click to pick another device' : '';
+  chip.onclick = (e) => {
     if (simEnabled() || !ble.bluetoothAvailable()) return;
-    ble.pair(kind).catch((err) => console.warn('Pairing cancelled or failed', err));
+    // Connected: pick another device. Not connected: straight to the one paired before.
+    ble.pair(kind, st === 'on' || e.shiftKey).catch((err) => console.warn('Pairing cancelled or failed', err));
   };
   return chip;
 }
