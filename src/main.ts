@@ -12,6 +12,7 @@ import { beep, primeAudio } from './beep';
 import { LIBRARY } from './library';
 import { onPhonePause, sendScreen, sharingWasOn, startSharing, type BlockProgress, type NextStep } from './remote';
 import { renderProgress } from './progress';
+import { renderBattery, watchBattery } from './battery';
 import { attachChartHover, refreshChartHover } from './hover';
 import QRCode from 'qrcode';
 import { curvesFromLink, readWorkoutFile, workoutFromLink } from './import';
@@ -58,6 +59,14 @@ function deviceChip(kind: ble.Kind): HTMLElement {
 }
 
 ble.onStatus(renderDevices);
+
+// ---------- Battery (Mac) ----------
+// MOCK: localStorage trainic.batMock = A (top right), B (under the clock), C (top right, icon only until low).
+const batMock = localStorage.getItem('trainic.batMock') ?? 'A';
+watchBattery((b) => {
+  renderBattery($('bat-top'), batMock === 'B' ? null : b, { number: batMock === 'C' ? 'low' : 'always' });
+  renderBattery($('bat-clock'), batMock === 'B' ? b : null);
+});
 
 // ---------- Home ----------
 

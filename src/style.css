@@ -418,3 +418,17 @@ kbd { min-width: 3.2em; text-align: center; padding: 2px 6px; border: 1px solid 
 .cal-big:empty { display: none; }
 .cal-main { font-size: clamp(18px, 3.2vh, 30px); font-weight: 600; }
 .cal-sub { color: var(--muted); font-size: clamp(14px, 2.4vh, 22px); }
+
+/* ---------- Battery ---------- */
+.battery { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 0.9rem; white-space: nowrap; }
+.bat-body { position: relative; width: 24px; height: 12px; border: 1.5px solid currentColor; border-radius: 3px; padding: 1.5px; box-sizing: border-box; }
+.bat-body::after { content: ''; position: absolute; right: -4px; top: 3px; width: 2px; height: 4px; background: currentColor; border-radius: 0 1px 1px 0; }
+.bat-fill { display: block; height: 100%; background: currentColor; border-radius: 1px; }
+.battery.charging .bat-fill { background: #22c55e; }
+.battery.low { color: #ef4444; }
+.bat-bolt { font-size: 0.8rem; margin-left: -2px; }
+.ride-menu .battery { margin-right: 6px; }
+.phone-bat { position: absolute; top: 14px; right: 16px; }
+.phone-time { display: flex; justify-content: center; align-items: center; gap: 14px; }
+.phone-time .battery { font-size: 1.1rem; }
+.phone-line { padding-right: 90px; }
