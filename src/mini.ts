@@ -1,6 +1,7 @@
 // The mini window: a small always-on-top window (Chrome's Document
 // Picture-in-Picture) to keep an eye on the ride while watching something else.
-// It shows exactly what the phone screen shows, without the battery.
+// Same numbers as the phone screen, in a small strip (three values side by side),
+// without the battery, the workout name or the block text.
 // A click on it pauses or lifts the pause, like a tap on the phone.
 
 import { mountScreen } from './screen';
@@ -18,7 +19,7 @@ export async function openMini(onTap: () => void): Promise<void> {
   const api = (window as unknown as { documentPictureInPicture?: DocumentPictureInPicture }).documentPictureInPicture;
   if (!api) throw new Error('not supported');
   if (win) return;
-  win = await api.requestWindow({ width: 300, height: 540 });
+  win = await api.requestWindow({ width: 420, height: 200 });
 
   // Bring the page's styles along.
   for (const sheet of document.styleSheets) {

@@ -426,16 +426,29 @@ kbd { min-width: 3.2em; text-align: center; padding: 2px 6px; border: 1px solid 
 .phone-row .phone-sub { margin-top: 4px; font-weight: 600; }
 .phone.calibrating > :not(.phone-cal) { opacity: 0.15; }
 .phone-cal { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; padding: 16px; }
-/* Mini: the same screen, sized for a small window. */
-body.mini .phone { min-height: 100vh; padding: 10px; gap: 8px; }
-body.mini .phone-line, body.mini .phone-block { font-size: 13px; }
-body.mini .phone-prog .bp-info { font-size: 12px; }
-body.mini .phone-prog .bp-segs { height: 18px; }
-body.mini .phone-power { border-radius: 14px; }
-body.mini .phone-row { gap: 8px; }
-body.mini .phone-row div { border-radius: 12px; padding: 8px; }
-body.mini .phone-row small { font-size: 12px; }
-body.mini .phone-next { font-size: 13px; padding: 8px 10px; gap: 8px; border-radius: 12px; }
-body.mini .phone-next .pill { font-size: 12px; }
-body.mini .phone-time { font-size: 1.5rem; }
-body.mini .phone-status:empty { display: none; }
+/* Mini: the same numbers in a small strip, three values side by side.
+   No workout name or block text (the bar above says it already). */
+body.mini .phone {
+  min-height: 100vh; padding: 6px; gap: 5px; box-sizing: border-box;
+  display: grid; grid-template-columns: 1.25fr 2fr; grid-template-rows: auto 1fr auto;
+  grid-template-areas: "prog prog" "power row" "next time";
+}
+body.mini .phone-line, body.mini .phone-block, body.mini .phone-status { display: none; }
+body.mini .phone-prog { grid-area: prog; }
+body.mini .phone-prog[hidden] { display: none; }
+body.mini .phone-prog .bp-info { font-size: 11px; }
+body.mini .phone-prog .bp-segs { height: 10px; }
+body.mini .phone-prog .bp-note { font-size: 11px; }
+body.mini .phone-power { grid-area: power; border-radius: 10px; }
+body.mini .phone-power span { font-size: min(15vw, 30vh); }
+body.mini .phone-power small, body.mini .phone-row small { font-size: min(3.4vw, 7vh); margin-top: 2px; }
+body.mini .phone-row { grid-area: row; gap: 5px; }
+body.mini .phone-row div { border-radius: 10px; padding: 4px; justify-content: center; }
+body.mini .phone-row span { font-size: min(11vw, 22vh); }
+body.mini .phone-next { grid-area: next; font-size: 11px; padding: 3px 8px; gap: 6px; border-radius: 8px; }
+body.mini .phone-next .pill { font-size: 10px; padding: 1px 6px; }
+body.mini .phone-time { grid-area: time; font-size: 15px; text-align: right; align-self: center; }
+body.mini .phone-next[hidden] + .phone-time { grid-column: 1 / -1; text-align: center; }
+body.mini .cal-big { font-size: 28px; }
+body.mini .cal-main { font-size: 14px; }
+body.mini .cal-sub, body.mini .cal-label { font-size: 11px; }
