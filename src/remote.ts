@@ -2,6 +2,7 @@
 // public broker (only to find each other); the numbers then go straight from
 // one to the other over WebRTC. The phone displays, and a tap on it pauses the ride.
 
+import { keepScreenAwake } from './awake';
 import { renderProgress } from './progress';
 import Peer, { type DataConnection, type PeerOptions } from 'peerjs';
 
@@ -140,22 +141,23 @@ export function runPhoneScreen(id: string, root: HTMLElement): void {
       <div class="phone-next" data-next hidden><span class="phone-next-label">Next</span><span class="pill" data-next-pill></span><b data-next-len></b><span class="phone-next-when" data-next-when></span></div>
       <div class="phone-time" data-time>0:00</div>
       <div class="phone-status" data-status>Looking for Trainic on your Mac…</div>
+      <div class="phone-awake" data-awake hidden>Tap the screen to keep it on</div>
       <div class="pause-sign phone-pause" data-pause hidden><span></span><span></span></div>
     </div>`;
   const q = (sel: string) => root.querySelector<HTMLElement>(sel)!;
   const fmt = (v: number | null) => (v === null ? '--' : String(Math.round(v)));
 
-  // Keep the phone awake (needs a tap on some phones).
-  const keepAwake = () => navigator.wakeLock?.request('screen').catch(() => undefined);
-  keepAwake();
-  root.addEventListener('click', keepAwake);
-  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && keepAwake());
+  // Keep the phone awake for as long as this page is open. If the phone refuses
+  // until it is touched, say so: a tap anywhere fixes it.
+  keepScreenAwake((on) => (q('[data-awake]').hidden = on));
 
   const me = new Peer(brokerOptions());
   let live: DataConnection | null = null;
   let gotData = false;
   // Tap anywhere: pause, or lift the pause (the clock restarts on the next pedal stroke).
   root.addEventListener('click', () => {
+    // A tap made only to keep the screen on doesn't pause.
+    if (!q('[data-awake]').hidden) return;
     if (live?.open) live.send({ cmd: 'pause' });
   });
   const connect = () => {

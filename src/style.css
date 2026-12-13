@@ -256,6 +256,8 @@ body.mini {
 .phone-next-when { margin-left: auto; white-space: nowrap; }
 .phone-next .pill { padding: 2px 10px; border-radius: 999px; color: #fff; font-weight: 700; font-size: 0.95rem; }
 .phone-status { text-align: center; min-height: 1.2em; }
+.phone-awake { text-align: center; color: #eab308; font-size: 0.9em; }
+.phone-awake[hidden] { display: none; }
 
 /* ---------- Home tiles ---------- */
 .tiles { flex: 1; display: grid; grid-template-columns: repeat(3, min(300px, 29vw)); grid-auto-rows: 160px; gap: 18px; align-content: center; justify-content: center; }
