@@ -274,6 +274,7 @@ body.mini {
 .history-list li { display: flex; gap: 12px; align-items: center; padding: 8px 4px; border-bottom: 1px solid var(--line); }
 .history-list li .what { flex: 1; }
 .history-list li .nums { color: var(--muted); }
+.history-list li .sent { color: #22c55e; white-space: nowrap; }
 .history-list .delete-ride { min-width: 2.2em; color: var(--muted); }
 .history-list .delete-ride:hover, .history-list .delete-ride.confirm { color: #fff; background: #b91c1c; border-color: #b91c1c; }
 .unfinished { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 14px; border: 1px solid #eab308; border-radius: 10px; }

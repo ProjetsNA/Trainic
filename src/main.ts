@@ -6,7 +6,7 @@ import { bestAverage, computeStats, formatDuration, plannedTss, type RideStats }
 import { curveRecords, renderChart, renderPowerCurve, renderWorkoutProfile, powerCurve } from './chart';
 import { createGauge, createHrGauge, createRpmGauge } from './gauge';
 import { openMini, closeMini, updateMini } from './mini';
-import { type Debrief, deleteRide, listRides, saveRide, downloadFit, loadBestCurve, loadYearCurve, mergeCurves, saveBestCurve, addCurveHistory } from './storage';
+import { type Debrief, type SavedRide, deleteRide, listRides, saveRide, downloadFit, loadBestCurve, loadYearCurve, mergeCurves, saveBestCurve, addCurveHistory } from './storage';
 import { simEnabled, startSim } from './sim';
 import { beep, primeAudio } from './beep';
 import { LIBRARY } from './library';
@@ -15,6 +15,7 @@ import { renderProgress } from './progress';
 import { attachChartHover, refreshChartHover } from './hover';
 import QRCode from 'qrcode';
 import { curvesFromLink, readWorkoutFile, workoutFromLink } from './import';
+import { fetchToday, hasExtension, uploadToNolio } from './nolio';
 import { calibrate, canControl, cancelCalibration, type CalStep, lastAnswer, onAnswer, releaseControl, resistanceMode, setResistance, setTargetPower } from './control';
 import { DEMO_WORKOUT, applyIntensity, formatStepDuration, stepPill, backStep, blocks, scaleStep, isUnstructured, stepColor, plannedFtpSeries, skipStep, stepAt, stepWatts, targetAt, targetRange, cadenceRange, renderBlockList, totalSeconds, type Workout } from './workout';
 
@@ -130,7 +131,21 @@ async function renderHistory(): Promise<void> {
       deleteRide(r.id).then(renderHistory);
     };
     del.onblur = () => { del.classList.remove('confirm'); del.textContent = '×'; };
-    li.append(what, nums, dl, del);
+    // With the extension: Nolio ✓, or a button to send it (again).
+    const nolio = document.createElement(r.uploaded ? 'span' : 'button');
+    if (r.uploaded) {
+      nolio.className = 'sent';
+      nolio.textContent = 'Nolio ✓';
+    } else {
+      nolio.className = 'ghost';
+      nolio.textContent = 'Send to Nolio';
+      nolio.onclick = () => {
+        nolio.textContent = 'Sending…';
+        (nolio as HTMLButtonElement).disabled = true;
+        sendToNolio(r, `${r.title ?? 'Ride'}:`);
+      };
+    }
+    li.append(what, nums, ...(hasExtension() ? [nolio] : []), dl, del);
     return li;
   }));
 }
@@ -182,13 +197,9 @@ if (linkedCurves.best || linkedCurves.dated.length) {
   history.replaceState(null, '', location.pathname + location.search + (rest.size ? `#${rest}` : ''));
   showBanner('Best power curves loaded from Nolio.');
 }
-// Settings from Nolio in the link: #ftp=286&maxhr=200&hrz=145,156,162,170 (Claude reads them
-// from Nolio with "my ride"). Applied straight away; a note says what changed.
-{
-  const q = new URLSearchParams(location.hash.slice(1));
-  const ftp = Number(q.get('ftp'));
-  const maxHr = Number(q.get('maxhr'));
-  const zones = parseZoneStarts(q.get('hrz') ?? '');
+// Settings from Nolio (Nolio is the source of truth), from the Trainic extension or from the
+// link: #ftp=286&maxhr=200&hrz=145,156,162,170. Applied straight away; a note says what changed.
+function applyNolioSettings(ftp: number, maxHr: number, zones: number[]): void {
   const next = { ...settings };
   if (ftp >= 50 && ftp <= 600) next.ftp = Math.round(ftp);
   if (maxHr >= 120 && maxHr <= 230) next.maxHr = Math.round(maxHr);
@@ -202,6 +213,10 @@ if (linkedCurves.best || linkedCurves.dated.length) {
     saveSettings(settings);
     showBanner(`Settings updated from Nolio: ${changed.join(', ')}.`);
   }
+}
+{
+  const q = new URLSearchParams(location.hash.slice(1));
+  applyNolioSettings(Number(q.get('ftp')), Number(q.get('maxhr')), parseZoneStarts(q.get('hrz') ?? ''));
   for (const k of ['ftp', 'maxhr', 'hrz']) q.delete(k);
   if (['ftp', 'maxhr', 'hrz'].some((k) => new URLSearchParams(location.hash.slice(1)).has(k))) {
     history.replaceState(null, '', location.pathname + location.search + (q.size ? `#${q}` : ''));
@@ -210,6 +225,8 @@ if (linkedCurves.best || linkedCurves.dated.length) {
 // A workout in the link (#w=...) becomes today's workout: one click to start.
 // It is kept for the day, so the tile stays ready, and other open Trainic tabs pick it up.
 const TODAY_KEY = 'trainic.today';
+let nolioState: '' | 'loading' | string = ''; // '', loading, or what went wrong
+let nolioSyncedAt = 0;
 const localDate = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD
 try {
   const q = new URLSearchParams(location.hash.slice(1));
@@ -259,7 +276,9 @@ function renderToday(): void {
     $('today-sub').textContent = 'Nothing planned today.';
     $('today-profile').replaceChildren();
   } else {
-    $('today-sub').textContent = 'Not loaded yet. Ask Claude “my ride”.';
+    $('today-sub').textContent = nolioState === 'loading' ? 'Loading from Nolio…'
+      : nolioState ? nolioState
+      : hasExtension() ? 'Not loaded yet.' : 'Not loaded yet. Ask Claude “my ride”.';
     $('today-profile').replaceChildren();
   }
 }
@@ -278,7 +297,28 @@ function workoutSummary(w: Workout): string {
 $('today').onclick = () => {
   const today = todaysWorkout();
   if (today) startRide(today);
+  else if (hasExtension() && nolioState !== 'loading') syncFromNolio();
 };
+
+// With the Trainic extension, today's workout, FTP and heart rate zones come straight from
+// Nolio: when Trainic opens, and again when you come back to it after a while.
+async function syncFromNolio(): Promise<void> {
+  if (!hasExtension() || recorder) return;
+  nolioSyncedAt = Date.now();
+  nolioState = 'loading';
+  renderToday();
+  const res = await fetchToday(localDate());
+  nolioState = res.ok ? '' : res.error ?? 'Nolio could not be read.';
+  if (res.ok) {
+    if (res.w && workoutFromLink(`#w=${res.w}`)) localStorage.setItem(TODAY_KEY, JSON.stringify({ date: localDate(), w: res.w }));
+    else if (res.none) localStorage.setItem(TODAY_KEY, JSON.stringify({ date: localDate(), none: true }));
+    if (!recorder) applyNolioSettings(res.ftp ?? 0, res.maxhr ?? 0, parseZoneStarts((res.hrz ?? []).join(',')));
+  }
+  if (!recorder) renderToday();
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && !recorder && Date.now() - nolioSyncedAt > 10 * 60_000) syncFromNolio();
+});
 window.addEventListener('storage', (e) => e.key === TODAY_KEY && !recorder && renderToday());
 $('workout').onclick = () => openLibrary();
 $('open-history').onclick = () => {
@@ -1058,28 +1098,46 @@ async function finishRide(data: RideData, plan: Workout | null = null, debrief?:
   const ride = { id: start.toISOString(), name, title: plan?.name ?? (data.samples.length ? 'Free ride' : 'Ride'), fit, seconds: stats.seconds, avgPower: stats.avgPower, uploaded: false, debrief };
   await saveRide(ride).catch((err) => console.warn('Could not keep the ride in the browser', err));
   clearDraft();
-  downloadFit(ride);
   renderHistory();
+  // What the banner says about the ride; the Nolio part is added once it is sent.
+  let text = `Ride saved: ${formatDuration(stats.seconds)}, ${Math.round(stats.avgPower ?? 0)} W average.`;
+  const actions: [string, () => void][] = [];
   const bests = plan?.test === 'cp5' || plan?.test === 'cpShort' ? cpBests(plan.test, data) : null;
-  if (bests) {
-    showBanner(`Test done: ${bests}.`, [['Download .fit again', () => downloadFit(ride)]]);
-    return;
-  }
   const ftp = plan?.test === 'ramp' || plan?.test === 'ftp20' ? ftpFromTest(plan.test, data) : null;
-  if (ftp) {
-    showBanner(`Test done: your FTP is about ${ftp} W (now ${settings.ftp} W).`, [
-      [`Use ${ftp} W`, () => {
-        settings = { ...settings, ftp };
-        saveSettings(settings);
-        hideBanner();
-      }],
-      ['Download .fit again', () => downloadFit(ride)],
-    ]);
+  if (bests) text = `Test done: ${bests}.`;
+  else if (ftp) {
+    text = `Test done: your FTP is about ${ftp} W (now ${settings.ftp} W).`;
+    actions.push([`Use ${ftp} W`, () => {
+      settings = { ...settings, ftp };
+      saveSettings(settings);
+      hideBanner();
+    }]);
+  }
+  if (!hasExtension()) {
+    // No extension: the .fit downloads, to drop into Nolio by hand.
+    downloadFit(ride);
+    showBanner(text, [...actions, ['Download .fit again', () => downloadFit(ride)]]);
     return;
   }
-  showBanner(`Ride saved: ${formatDuration(stats.seconds)}, ${Math.round(stats.avgPower ?? 0)} W average.`, [
-    ['Download again', () => downloadFit(ride)],
-  ]);
+  showBanner(`${text} Sending to Nolio…`, actions);
+  sendToNolio(ride, text, actions);
+}
+
+/** Send a saved ride to Nolio (Trainic extension). If it fails, the .fit downloads as a backup. */
+async function sendToNolio(ride: SavedRide, text: string, actions: [string, () => void][] = []): Promise<void> {
+  const res = await uploadToNolio(ride.name, ride.fit, new Date(ride.id).toLocaleDateString('en-CA'));
+  if (res.ok) {
+    ride.uploaded = true;
+    await saveRide(ride).catch(() => undefined);
+    showBanner(`${text} Sent to Nolio ✓`, [...actions, ['Open in Nolio', () => window.open('https://www.nolio.io/calendar/', '_blank')]]);
+  } else {
+    downloadFit(ride);
+    showBanner(`${text} Not sent to Nolio: ${res.error ?? 'unknown error'} The .fit was downloaded.`, [
+      ...actions,
+      ['Retry', () => { showBanner(`${text} Sending to Nolio…`, actions); sendToNolio(ride, text, actions); }],
+    ]);
+  }
+  renderHistory();
 }
 
 /** CP tests: the best average power over the tested durations. */
@@ -1118,6 +1176,7 @@ if (simEnabled()) startSim(settings.ftp);
 else if (!ble.bluetoothAvailable()) $('bt-warning').hidden = false;
 else ble.reconnectRemembered();
 showHome();
+syncFromNolio();
 attachChartHover($('live-chart'), () =>
   recorder ? { samples: recorder.data.samples, workout, laps: recorder.data.laps ?? [], settings } : null);
 
