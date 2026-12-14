@@ -1,7 +1,9 @@
 // The ride chart: power (coloured by zone), heart rate and cadence on fixed
-// scales. The time axis never moves while you ride: it shows the first hour,
+// scales. The time axis never moves while you ride: it shows the first 3 hours,
 // and once you pass the end it shifts by 30 min, leaving 30 min of room.
-// With a workout loaded, the whole plan is drawn behind it.
+// With a workout loaded, the plan is drawn behind it: the whole plan when it
+// lasts 3 h or less; a longer one shows 3 h at a time, shifting by 30 min, and
+// stops at its last 3 h.
 
 import type { Sample } from './recorder';
 import { powerZone, type Settings } from './settings';
@@ -11,7 +13,7 @@ const NS = 'http://www.w3.org/2000/svg';
 const W = 1000;
 const H = 140;
 const BARS = 500; // bars across the chart
-const WINDOW_S = 3600;
+const WINDOW_S = 3 * 3600;
 const SHIFT_S = 1800;
 const POWER_TOP = 1.75; // of FTP
 const HR_RANGE = [50, 200];
@@ -27,11 +29,19 @@ function svgEl<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<strin
 export function chartWindow(t: number, workout: Workout | null): [number, number] {
   if (workout) {
     const total = totalSeconds(workout);
-    if (t <= total) return [0, total];
+    if (t <= total && total <= WINDOW_S) return [0, total];
+    if (t <= total) {
+      const start = Math.min(shiftedStart(t), total - WINDOW_S);
+      return [start, start + WINDOW_S];
+    }
   }
-  if (t <= WINDOW_S) return [0, WINDOW_S];
-  const start = Math.ceil((t - WINDOW_S) / SHIFT_S) * SHIFT_S;
+  const start = shiftedStart(t);
   return [start, start + WINDOW_S];
+}
+
+// 0 for the first window, then moved on by 30 min each time the ride passes the end.
+function shiftedStart(t: number): number {
+  return t <= WINDOW_S ? 0 : Math.ceil((t - WINDOW_S) / SHIFT_S) * SHIFT_S;
 }
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
