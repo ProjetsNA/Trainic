@@ -19,7 +19,7 @@ export async function openMini(onTap: () => void): Promise<void> {
   const api = (window as unknown as { documentPictureInPicture?: DocumentPictureInPicture }).documentPictureInPicture;
   if (!api) throw new Error('not supported');
   if (win) return;
-  win = await api.requestWindow({ width: 420, height: 200 });
+  win = await api.requestWindow({ width: 340, height: 135 });
 
   // Bring the page's styles along.
   for (const sheet of document.styleSheets) {
