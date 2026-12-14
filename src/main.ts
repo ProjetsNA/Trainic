@@ -173,7 +173,6 @@ async function openRide(r: SavedRide): Promise<void> {
   const read = readFit(r.fit);
   // Open first: the power curve measures itself to place its labels.
   const dlg = $<HTMLDialogElement>('ride-dialog');
-  dlg.className = `ride-dialog v-${(new URLSearchParams(location.search).get('rd') ?? 'a').toLowerCase()}`;
   if (!dlg.open) dlg.showModal();
   // Numbers as they were on the day: the FTP the ride was saved with.
   const at = { ...settings, ftp: read.ftp ?? settings.ftp };
