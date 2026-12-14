@@ -1,5 +1,7 @@
 // The ride chart: power (coloured by zone), heart rate and cadence on fixed
-// scales. The time axis never moves while you ride: it shows the first hour,
+// scales. Heart rate and cadence share one 40-200 scale, so the HR line sits
+// above the cadence line instead of crossing it. The top stretches past 200
+// when the data goes higher; values under 40 (coasting) sit on the bottom. The time axis never moves while you ride: it shows the first hour,
 // and once you pass the end it shifts by 30 min, leaving 30 min of room.
 // With a workout loaded, the whole plan is drawn behind it.
 
@@ -14,8 +16,8 @@ const BARS = 500; // bars across the chart
 const WINDOW_S = 3600;
 const SHIFT_S = 1800;
 const POWER_TOP = 1.75; // of FTP
-const HR_RANGE = [50, 200];
-const RPM_RANGE = [0, 150];
+const HR_RPM_LOW = 40; // one scale for bpm and rpm
+const HR_RPM_TOP = 200; // raised when the data goes higher
 
 function svgEl<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>): SVGElementTagNameMap[K] {
   const node = document.createElementNS(NS, tag);
@@ -67,8 +69,8 @@ export function renderChart(samples: Sample[], settings: Settings, workout: Work
 
   // Fixed-size buckets aligned to the window, so a recorded bar never changes.
   const bucket = span / BARS;
-  const hrPts: string[] = [];
-  const rpmPts: string[] = [];
+  const hrPts: [string, number][] = [];
+  const rpmPts: [string, number][] = [];
   for (let b = 0; b < BARS; b++) {
     const from = Math.floor(start + b * bucket);
     const to = Math.min(Math.floor(start + (b + 1) * bucket), samples.length);
@@ -86,12 +88,15 @@ export function renderChart(samples: Sample[], settings: Settings, workout: Work
     }));
     const mid = ((x(from) + x(to)) / 2).toFixed(1);
     const hr = avg('hr');
-    if (hr !== null) hrPts.push(`${mid},${scale(hr, HR_RANGE).toFixed(1)}`);
+    if (hr !== null) hrPts.push([mid, hr]);
     const rpm = avg('cadence');
-    if (rpm !== null) rpmPts.push(`${mid},${scale(rpm, RPM_RANGE).toFixed(1)}`);
+    if (rpm !== null) rpmPts.push([mid, rpm]);
   }
-  if (rpmPts.length > 1) svg.append(svgEl('polyline', { points: rpmPts.join(' '), class: 'rpm-line' }));
-  if (hrPts.length > 1) svg.append(svgEl('polyline', { points: hrPts.join(' '), class: 'hr-line' }));
+  const peak = Math.max(HR_RPM_TOP, ...hrPts.map((p) => p[1]), ...rpmPts.map((p) => p[1]));
+  const range = [HR_RPM_LOW, Math.ceil(peak / 10) * 10];
+  const line = (pts: [string, number][]) => pts.map(([m, v]) => `${m},${scale(v, range).toFixed(1)}`).join(' ');
+  if (rpmPts.length > 1) svg.append(svgEl('polyline', { points: line(rpmPts), class: 'rpm-line' }));
+  if (hrPts.length > 1) svg.append(svgEl('polyline', { points: line(hrPts), class: 'hr-line' }));
 
   if (workout && !whole) svg.append(svgEl('line', { x1: x(samples.length), x2: x(samples.length), y1: 0, y2: H, class: 'now-line' }));
   return svg;
