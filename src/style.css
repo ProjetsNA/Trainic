@@ -509,3 +509,7 @@ body.mini .phone-time { grid-area: auto; grid-column: 2; grid-row: 3; justify-se
 .rd-chart { position: relative; }
 .rd-chart .ride-chart { width: 100%; height: clamp(110px, 26vh, 340px); display: block; }
 @media (max-width: 900px) { .rd-top { grid-template-columns: 1fr; } }
+
+/* Settings: when the window is too short, the sections scroll and Save / Cancel stay in view. */
+.settings-form > .recap-actions { position: sticky; bottom: -24px; margin: 0 -28px -24px; padding: 12px 28px 16px; background: var(--panel); border-top: 1px solid var(--line); z-index: 1; }
+@media (max-height: 700px) { .settings-form > .recap-actions { bottom: -14px; margin: 0 -20px -14px; padding: 10px 20px 12px; } }
