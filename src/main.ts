@@ -679,8 +679,38 @@ function targetWatts(seconds: number): number | null {
   const at = stepAt(workout, seconds);
   const t = targetAt(workout, seconds);
   if (!at || t === null || workout.steps[at.index].free) return null;
+  if (isSprint(workout, workout.steps[at.index])) return null; // sprints ride on the resistance setting
   return workout.unit === 'ftp' ? t * settings.ftp : t; // intensity is already in the steps
 }
+
+// Sprints leave ERG: ERG reacts too slowly for short, hard efforts, so a block of
+// 60 s or less at 150% FTP or more rides on the resistance setting (shift gears),
+// and ERG comes back on its own after it. The ERG button flashes red from 3 s before
+// the sprint to 3 s into it.
+const SPRINT_FTP = 1.5;
+const SPRINT_MAX_S = 60;
+const FLASH_S = 3;
+function isSprint(w: Workout, s: Workout['steps'][number]): boolean {
+  return !s.free && s.seconds <= SPRINT_MAX_S && Math.max(...stepWatts(w, s, settings.ftp)) >= SPRINT_FTP * settings.ftp;
+}
+/** ERG on but handed over to a sprint right now. */
+function inSprint(seconds: number): boolean {
+  const at = workout && ergOn ? stepAt(workout, seconds) : null;
+  return !!at && isSprint(workout!, workout!.steps[at.index]);
+}
+/** From 3 s before a sprint starts to 3 s after. */
+function sprintFlash(seconds: number): boolean {
+  if (!workout || !ergOn) return false;
+  const at = stepAt(workout, seconds);
+  if (!at) return false;
+  const s = workout.steps[at.index];
+  if (isSprint(workout, s) && seconds - at.start < FLASH_S) return true;
+  const next = workout.steps[at.index + 1];
+  const startsIn = at.start + s.seconds - seconds;
+  return !!next && !isSprint(workout, s) && isSprint(workout, next) && startsIn <= FLASH_S;
+}
+const FLASH_LOOK = new URLSearchParams(location.search).get('flash') === 'b' ? 'flash-fill' : 'flash';
+const EASE_LOOK = new URLSearchParams(location.search).get('ease') === 'b';
 
 // Soft start: from a standstill (start of the ride, after a pause or a stop), the
 // trainer stays at its lightest until you spin above 50 rpm, then eases into the
@@ -695,15 +725,45 @@ function softStart(): number {
     return 0;
   }
   if (spinningSince === null) {
-    if (cadence < SOFT_RPM) return 0;
+    if (cadence < (easing ? EASE_BACK_RPM : SOFT_RPM)) return 0;
     spinningSince = performance.now();
   }
   return Math.min(1, (performance.now() - spinningSince) / SOFT_MS);
 }
 
+// Spiral guard: in ERG, cadence held under 55 rpm for 3 s means the trainer is about
+// to bog you down (low cadence = more torque for the same watts). It goes light until
+// you spin back above 70 rpm, then eases into the target as after a stop.
+const SPIRAL_RPM = 55;
+const SPIRAL_MS = 3000;
+const EASE_BACK_RPM = 70;
+let lowSince: number | null = null;
+let easing = false;
+/** Returns true when the guard has just stepped in. */
+function spiralGuard(w: number | null, k: number): boolean {
+  const cadence = getReading('cadence') ?? 0;
+  if (w === null) {
+    lowSince = null;
+    easing = false;
+    return false;
+  }
+  if (easing && k >= 1) easing = false;
+  if (easing || k < 1 || cadence < 20 || cadence >= SPIRAL_RPM) {
+    lowSince = null;
+    return false;
+  }
+  lowSince ??= performance.now();
+  if (performance.now() - lowSince < SPIRAL_MS) return false;
+  easing = true;
+  lowSince = null;
+  spinningSince = null; // back through the soft start
+  return true;
+}
+
 function driveTrainer(seconds: number): void {
-  const k = softStart();
   const w = targetWatts(seconds);
+  let k = softStart();
+  if (spiralGuard(w, k)) k = softStart();
   if (w !== null && k > 0) setTargetPower(w * (0.5 + 0.5 * k));
   else setResistance(w !== null ? 0 : (resistancePreview ?? settings.resistance) * k);
 }
@@ -912,8 +972,12 @@ function renderRide(): void {
   const has = seconds > 0;
   driveTrainer(seconds);
   $('erg-row').hidden = !workout;
-  $('erg-toggle').textContent = ergOn ? 'ERG on' : 'ERG off';
-  $('erg-toggle').classList.toggle('on', ergOn);
+  const sprint = inSprint(seconds);
+  const showEase = EASE_LOOK && easing;
+  $('erg-toggle').textContent = !ergOn || sprint ? 'ERG off' : showEase ? 'ERG easing' : 'ERG on';
+  $('erg-toggle').classList.toggle('on', ergOn && !sprint && !showEase);
+  $('erg-toggle').classList.toggle('easing', showEase);
+  $('erg-toggle').classList.toggle(FLASH_LOOK, sprintFlash(seconds));
   $('intensity').textContent = `${Math.round(intensity * 100)}%`;
 
   gauge.update(power, settings, workout ? targetRange(workout, seconds, settings.ftp) : null);

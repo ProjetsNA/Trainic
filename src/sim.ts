@@ -21,7 +21,7 @@ export function startSim(ftp: number): void {
     power = coasting ? 0 : power + (target - power) * 0.3;
     hr += ((coasting ? 100 : 95 + power * 0.28) - hr) * 0.03;
     setReading('power', Math.round(power));
-    setReading('cadence', coasting ? 0 : Math.round(88 + (Math.random() - 0.5) * 6));
+    setReading('cadence', coasting ? 0 : Math.round(((window as { simCadence?: number }).simCadence ?? 88) + (Math.random() - 0.5) * 6));
     setReading('speed', coasting ? 0 : Math.round(Math.cbrt(power) * 5.5 * 10) / 10);
     setReading('hr', Math.round(hr));
   }, 1000);
