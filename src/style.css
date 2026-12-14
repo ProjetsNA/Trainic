@@ -284,6 +284,18 @@ body.mini {
 .profile-free { fill: #8a8f98; opacity: 0.45; }
 .tile.primary.has-profile { background: var(--panel); border: 2px solid var(--accent); gap: 6px; justify-content: flex-end; }
 .tile.primary.has-profile small { color: var(--text); }
+/* Workout of the day: thin arrow strips at the tile's edges step through the planned days. */
+#today { position: relative; overflow: hidden; }
+.day-step { position: absolute; top: 0; bottom: 0; width: 28px; display: flex; align-items: center; justify-content: center; cursor: pointer; color: var(--muted); }
+.day-step[hidden] { display: none; }
+.day-step.prev { left: 0; }
+.day-step.next { right: 0; }
+.day-step::before { content: ''; width: 7px; height: 7px; border: solid currentColor; border-width: 0 2px 2px 0; }
+.day-step.prev::before { transform: translateX(2px) rotate(135deg); }
+.day-step.next::before { transform: translateX(-2px) rotate(-45deg); }
+.day-step:hover { color: var(--text); background: rgba(255, 255, 255, 0.06); }
+.tile.primary:not(.has-profile) .day-step { color: rgba(255, 255, 255, 0.75); }
+.tile.primary:not(.has-profile) .day-step:hover { color: #fff; }
 .lib-item .profile { height: 32px; margin-top: 6px; }
 .phone { position: relative; }
 .phone.paused > :not(.phone-pause) { opacity: 0.3; }
