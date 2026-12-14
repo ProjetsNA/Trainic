@@ -21,7 +21,7 @@ import QRCode from 'qrcode';
 import { curvesFromLink, readWorkoutFile, workoutFromLink } from './import';
 import { extensionReadsDays, fetchDays, fetchToday, hasExtension, onRefreshRequest, uploadToNolio } from './nolio';
 import { calibrate, canControl, cancelCalibration, type CalStep, lastAnswer, onAnswer, releaseControl, resistanceMode, setResistance, setTargetPower } from './control';
-import { DEMO_WORKOUT, applyIntensity, formatStepDuration, stepPill, backStep, blocks, scaleStep, isUnstructured, stepColor, plannedFtpSeries, skipStep, stepAt, stepWatts, targetAt, targetRange, cadenceRange, renderBlockList, totalSeconds, type Workout } from './workout';
+import { DEMO_WORKOUT, applyIntensity, formatStepDuration, stepPill, backStep, blocks, scaleStep, isUnstructured, stepColor, plannedFtpSeries, skipStep, stepAt, stepWatts, targetAt, targetRange, RANGE_HALF_FTP, cadenceRange, renderBlockList, totalSeconds, type Workout } from './workout';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -673,9 +673,13 @@ onAnswer(() => {
 // Outside a target (free ride, free steps, after the plan, ERG off) it uses the resistance setting.
 let ergOn = false; // off by default: turn it on per ride
 let intensity = 1;
+// Free ride cruise control: ERG on holds this wattage; arrows up/down move it by 5 W.
+let cruise = 0;
+const CRUISE_STEP = 5;
 
 function targetWatts(seconds: number): number | null {
-  if (!workout || !ergOn) return null;
+  if (!workout) return ergOn ? cruise : null;
+  if (!ergOn) return null;
   const at = stepAt(workout, seconds);
   const t = targetAt(workout, seconds);
   if (!at || t === null || workout.steps[at.index].free) return null;
@@ -709,8 +713,6 @@ function sprintFlash(seconds: number): boolean {
   const startsIn = at.start + s.seconds - seconds;
   return !!next && !isSprint(workout, s) && isSprint(workout, next) && startsIn <= FLASH_S;
 }
-const FLASH_LOOK = new URLSearchParams(location.search).get('flash') === 'b' ? 'flash-fill' : 'flash';
-const EASE_LOOK = new URLSearchParams(location.search).get('ease') === 'b';
 
 // Soft start: from a standstill (start of the ride, after a pause or a stop), the
 // trainer stays at its lightest until you spin above 50 rpm, then eases into the
@@ -877,10 +879,21 @@ function setIntensity(v: number): void {
   }
   renderRide();
 }
-$('int-up').onclick = () => setIntensity(intensity + 0.01);
-$('int-down').onclick = () => setIntensity(intensity - 0.01);
+function setCruise(w: number): void {
+  cruise = Math.min(1500, Math.max(50, Math.round(w / CRUISE_STEP) * CRUISE_STEP));
+  renderRide();
+}
+/** Up/down: intensity in a workout, the held wattage in a free ride. */
+function nudge(up: boolean): void {
+  if (workout) setIntensity(intensity + (up ? 0.01 : -0.01));
+  else if (ergOn) setCruise(cruise + (up ? CRUISE_STEP : -CRUISE_STEP));
+}
+$('int-up').onclick = () => nudge(true);
+$('int-down').onclick = () => nudge(false);
 $('erg-toggle').onclick = () => {
   ergOn = !ergOn;
+  // Free ride: hold the power you're riding at (3 s average), or 60% FTP from a standstill.
+  if (ergOn && !workout) setCruise(getAverage('power', 3000) || settings.ftp * 0.6);
   renderRide();
 };
 function moveInPlan(move: (w: Workout, t: number) => boolean): void {
@@ -965,22 +978,27 @@ function renderRide(): void {
       const left = freePlan ? Math.max(0, totalSeconds(freePlan) - seconds) : 0;
       $('workout-line').textContent = !freePlan ? '' : left ? `${freePlan.name} · ${formatDuration(left)} left` : `${freePlan.name} · done`;
     }
-    $('lap-row').hidden = !!workout;
+    $('lap').hidden = !!workout;
+    $('back').hidden = $('skip').hidden = !workout;
     $('block-list').querySelector('.current')?.scrollIntoView({ block: 'nearest' });
   }
   const st = liveStats!;
   const has = seconds > 0;
   driveTrainer(seconds);
-  $('erg-row').hidden = !workout;
+  // Free ride: the ERG button, and once it's on the held wattage with its -/+.
+  for (const id of ['int-down', 'intensity', 'int-up']) $(id).hidden = !workout && !ergOn;
+  $('int-down').textContent = workout ? '−1%' : `−${CRUISE_STEP} W`;
+  $('int-up').textContent = workout ? '+1%' : `+${CRUISE_STEP} W`;
   const sprint = inSprint(seconds);
-  const showEase = EASE_LOOK && easing;
+  const showEase = easing;
   $('erg-toggle').textContent = !ergOn || sprint ? 'ERG off' : showEase ? 'ERG easing' : 'ERG on';
   $('erg-toggle').classList.toggle('on', ergOn && !sprint && !showEase);
   $('erg-toggle').classList.toggle('easing', showEase);
-  $('erg-toggle').classList.toggle(FLASH_LOOK, sprintFlash(seconds));
-  $('intensity').textContent = `${Math.round(intensity * 100)}%`;
+  $('erg-toggle').classList.toggle('flash', sprintFlash(seconds));
+  $('intensity').textContent = workout ? `${Math.round(intensity * 100)}%` : `${cruise} W`;
 
-  gauge.update(power, settings, workout ? targetRange(workout, seconds, settings.ftp) : null);
+  const cruiseBand: [number, number] | null = !workout && ergOn ? [cruise - RANGE_HALF_FTP * settings.ftp, cruise + RANGE_HALF_FTP * settings.ftp] : null;
+  gauge.update(power, settings, workout ? targetRange(workout, seconds, settings.ftp) : cruiseBand);
   $('time').textContent = formatDuration(seconds);
   // HR dropout: keep the last value, greyed out, until the strap is back.
   if (hr !== null) lastHr = hr;
@@ -1340,8 +1358,8 @@ document.addEventListener('keydown', (e) => {
   else if (e.code === 'Space' && on('pause')) act(togglePause);
   else if (e.code === 'KeyF' && on('fullscreen')) act(toggleFullscreen);
   else if (e.code === 'KeyM' && on('mini')) act(startMini);
-  else if (workout && on('intensity') && (e.code === 'ArrowUp' || e.code === 'ArrowDown'))
-    act(() => setIntensity(intensity + (e.code === 'ArrowUp' ? 0.01 : -0.01)));
+  else if ((workout || ergOn) && on('intensity') && (e.code === 'ArrowUp' || e.code === 'ArrowDown'))
+    act(() => nudge(e.code === 'ArrowUp'));
   else if (workout && on('blocks') && (e.code === 'ArrowRight' || e.code === 'ArrowLeft'))
     act(() => moveInPlan(e.code === 'ArrowRight' ? skipStep : backStep));
   else if (!workout && on('lap') && e.code === 'KeyL') act(newLap);
@@ -1484,3 +1502,6 @@ attachLiveChartHover($('live-chart'), () =>
 window.addEventListener('hashchange', () => {
   if (!recorder && /(^#|&)(w|pb|py|today|ftp|maxhr|hrz)=/.test(location.hash)) location.reload();
 });
+
+// Offline: a service worker keeps the app on this computer (production only, not in `npm run dev`).
+if (import.meta.env.PROD && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => undefined);

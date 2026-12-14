@@ -27,7 +27,7 @@ export const SHORTCUTS: { id: ShortcutId; keys: string; what: string }[] = [
   { id: 'menu', keys: 'Esc', what: 'Menu' },
   { id: 'fullscreen', keys: 'F', what: 'Full screen' },
   { id: 'mini', keys: 'M', what: 'Mini window' },
-  { id: 'intensity', keys: '↑ ↓', what: 'Intensity ±1%' },
+  { id: 'intensity', keys: '↑ ↓', what: 'Intensity ±1% (free ride with ERG: ±5 W)' },
   { id: 'blocks', keys: '← →', what: 'Back / Next block' },
   { id: 'lap', keys: 'L', what: 'Lap (free ride)' },
 ];
