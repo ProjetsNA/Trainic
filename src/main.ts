@@ -21,7 +21,7 @@ import QRCode from 'qrcode';
 import { curvesFromLink, readWorkoutFile, workoutFromLink } from './import';
 import { extensionReadsDays, fetchDays, fetchToday, hasExtension, onRefreshRequest, uploadToNolio } from './nolio';
 import { calibrate, canControl, cancelCalibration, type CalStep, lastAnswer, onAnswer, releaseControl, resistanceMode, setResistance, setTargetPower } from './control';
-import { DEMO_WORKOUT, applyIntensity, formatStepDuration, stepPill, backStep, blocks, scaleStep, isUnstructured, stepColor, plannedFtpSeries, skipStep, stepAt, stepWatts, targetAt, targetRange, cadenceRange, renderBlockList, totalSeconds, type Workout } from './workout';
+import { DEMO_WORKOUT, applyIntensity, formatStepDuration, stepPill, backStep, blocks, scaleStep, isUnstructured, stepColor, plannedFtpSeries, skipStep, stepAt, stepWatts, targetAt, targetRange, RANGE_HALF_FTP, cadenceRange, renderBlockList, totalSeconds, type Workout } from './workout';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -673,13 +673,45 @@ onAnswer(() => {
 // Outside a target (free ride, free steps, after the plan, ERG off) it uses the resistance setting.
 let ergOn = false; // off by default: turn it on per ride
 let intensity = 1;
+// Free ride cruise control: ERG on holds this wattage; arrows up/down move it by 5 W.
+let cruise = 0;
+const CRUISE_STEP = 5;
 
 function targetWatts(seconds: number): number | null {
-  if (!workout || !ergOn) return null;
+  if (!workout) return ergOn ? cruise : null;
+  if (!ergOn) return null;
   const at = stepAt(workout, seconds);
   const t = targetAt(workout, seconds);
   if (!at || t === null || workout.steps[at.index].free) return null;
+  if (isSprint(workout, workout.steps[at.index])) return null; // sprints ride on the resistance setting
   return workout.unit === 'ftp' ? t * settings.ftp : t; // intensity is already in the steps
+}
+
+// Sprints leave ERG: ERG reacts too slowly for short, hard efforts, so a block of
+// 60 s or less at 150% FTP or more rides on the resistance setting (shift gears),
+// and ERG comes back on its own after it. The ERG button flashes red from 3 s before
+// the sprint to 3 s into it.
+const SPRINT_FTP = 1.5;
+const SPRINT_MAX_S = 60;
+const FLASH_S = 3;
+function isSprint(w: Workout, s: Workout['steps'][number]): boolean {
+  return !s.free && s.seconds <= SPRINT_MAX_S && Math.max(...stepWatts(w, s, settings.ftp)) >= SPRINT_FTP * settings.ftp;
+}
+/** ERG on but handed over to a sprint right now. */
+function inSprint(seconds: number): boolean {
+  const at = workout && ergOn ? stepAt(workout, seconds) : null;
+  return !!at && isSprint(workout!, workout!.steps[at.index]);
+}
+/** From 3 s before a sprint starts to 3 s after. */
+function sprintFlash(seconds: number): boolean {
+  if (!workout || !ergOn) return false;
+  const at = stepAt(workout, seconds);
+  if (!at) return false;
+  const s = workout.steps[at.index];
+  if (isSprint(workout, s) && seconds - at.start < FLASH_S) return true;
+  const next = workout.steps[at.index + 1];
+  const startsIn = at.start + s.seconds - seconds;
+  return !!next && !isSprint(workout, s) && isSprint(workout, next) && startsIn <= FLASH_S;
 }
 
 // Soft start: from a standstill (start of the ride, after a pause or a stop), the
@@ -695,15 +727,45 @@ function softStart(): number {
     return 0;
   }
   if (spinningSince === null) {
-    if (cadence < SOFT_RPM) return 0;
+    if (cadence < (easing ? EASE_BACK_RPM : SOFT_RPM)) return 0;
     spinningSince = performance.now();
   }
   return Math.min(1, (performance.now() - spinningSince) / SOFT_MS);
 }
 
+// Spiral guard: in ERG, cadence held under 55 rpm for 3 s means the trainer is about
+// to bog you down (low cadence = more torque for the same watts). It goes light until
+// you spin back above 70 rpm, then eases into the target as after a stop.
+const SPIRAL_RPM = 55;
+const SPIRAL_MS = 3000;
+const EASE_BACK_RPM = 70;
+let lowSince: number | null = null;
+let easing = false;
+/** Returns true when the guard has just stepped in. */
+function spiralGuard(w: number | null, k: number): boolean {
+  const cadence = getReading('cadence') ?? 0;
+  if (w === null) {
+    lowSince = null;
+    easing = false;
+    return false;
+  }
+  if (easing && k >= 1) easing = false;
+  if (easing || k < 1 || cadence < 20 || cadence >= SPIRAL_RPM) {
+    lowSince = null;
+    return false;
+  }
+  lowSince ??= performance.now();
+  if (performance.now() - lowSince < SPIRAL_MS) return false;
+  easing = true;
+  lowSince = null;
+  spinningSince = null; // back through the soft start
+  return true;
+}
+
 function driveTrainer(seconds: number): void {
-  const k = softStart();
   const w = targetWatts(seconds);
+  let k = softStart();
+  if (spiralGuard(w, k)) k = softStart();
   if (w !== null && k > 0) setTargetPower(w * (0.5 + 0.5 * k));
   else setResistance(w !== null ? 0 : (resistancePreview ?? settings.resistance) * k);
 }
@@ -817,10 +879,21 @@ function setIntensity(v: number): void {
   }
   renderRide();
 }
-$('int-up').onclick = () => setIntensity(intensity + 0.01);
-$('int-down').onclick = () => setIntensity(intensity - 0.01);
+function setCruise(w: number): void {
+  cruise = Math.min(1500, Math.max(50, Math.round(w / CRUISE_STEP) * CRUISE_STEP));
+  renderRide();
+}
+/** Up/down: intensity in a workout, the held wattage in a free ride. */
+function nudge(up: boolean): void {
+  if (workout) setIntensity(intensity + (up ? 0.01 : -0.01));
+  else if (ergOn) setCruise(cruise + (up ? CRUISE_STEP : -CRUISE_STEP));
+}
+$('int-up').onclick = () => nudge(true);
+$('int-down').onclick = () => nudge(false);
 $('erg-toggle').onclick = () => {
   ergOn = !ergOn;
+  // Free ride: hold the power you're riding at (3 s average), or 60% FTP from a standstill.
+  if (ergOn && !workout) setCruise(getAverage('power', 3000) || settings.ftp * 0.6);
   renderRide();
 };
 function moveInPlan(move: (w: Workout, t: number) => boolean): void {
@@ -905,18 +978,27 @@ function renderRide(): void {
       const left = freePlan ? Math.max(0, totalSeconds(freePlan) - seconds) : 0;
       $('workout-line').textContent = !freePlan ? '' : left ? `${freePlan.name} · ${formatDuration(left)} left` : `${freePlan.name} · done`;
     }
-    $('lap-row').hidden = !!workout;
+    $('lap').hidden = !!workout;
+    $('back').hidden = $('skip').hidden = !workout;
     $('block-list').querySelector('.current')?.scrollIntoView({ block: 'nearest' });
   }
   const st = liveStats!;
   const has = seconds > 0;
   driveTrainer(seconds);
-  $('erg-row').hidden = !workout;
-  $('erg-toggle').textContent = ergOn ? 'ERG on' : 'ERG off';
-  $('erg-toggle').classList.toggle('on', ergOn);
-  $('intensity').textContent = `${Math.round(intensity * 100)}%`;
+  // Free ride: the ERG button, and once it's on the held wattage with its -/+.
+  for (const id of ['int-down', 'intensity', 'int-up']) $(id).hidden = !workout && !ergOn;
+  $('int-down').textContent = workout ? '−1%' : `−${CRUISE_STEP} W`;
+  $('int-up').textContent = workout ? '+1%' : `+${CRUISE_STEP} W`;
+  const sprint = inSprint(seconds);
+  const showEase = easing;
+  $('erg-toggle').textContent = !ergOn || sprint ? 'ERG off' : showEase ? 'ERG easing' : 'ERG on';
+  $('erg-toggle').classList.toggle('on', ergOn && !sprint && !showEase);
+  $('erg-toggle').classList.toggle('easing', showEase);
+  $('erg-toggle').classList.toggle('flash', sprintFlash(seconds));
+  $('intensity').textContent = workout ? `${Math.round(intensity * 100)}%` : `${cruise} W`;
 
-  gauge.update(power, settings, workout ? targetRange(workout, seconds, settings.ftp) : null);
+  const cruiseBand: [number, number] | null = !workout && ergOn ? [cruise - RANGE_HALF_FTP * settings.ftp, cruise + RANGE_HALF_FTP * settings.ftp] : null;
+  gauge.update(power, settings, workout ? targetRange(workout, seconds, settings.ftp) : cruiseBand);
   $('time').textContent = formatDuration(seconds);
   // HR dropout: keep the last value, greyed out, until the strap is back.
   if (hr !== null) lastHr = hr;
@@ -1276,8 +1358,8 @@ document.addEventListener('keydown', (e) => {
   else if (e.code === 'Space' && on('pause')) act(togglePause);
   else if (e.code === 'KeyF' && on('fullscreen')) act(toggleFullscreen);
   else if (e.code === 'KeyM' && on('mini')) act(startMini);
-  else if (workout && on('intensity') && (e.code === 'ArrowUp' || e.code === 'ArrowDown'))
-    act(() => setIntensity(intensity + (e.code === 'ArrowUp' ? 0.01 : -0.01)));
+  else if ((workout || ergOn) && on('intensity') && (e.code === 'ArrowUp' || e.code === 'ArrowDown'))
+    act(() => nudge(e.code === 'ArrowUp'));
   else if (workout && on('blocks') && (e.code === 'ArrowRight' || e.code === 'ArrowLeft'))
     act(() => moveInPlan(e.code === 'ArrowRight' ? skipStep : backStep));
   else if (!workout && on('lap') && e.code === 'KeyL') act(newLap);
@@ -1420,3 +1502,6 @@ attachLiveChartHover($('live-chart'), () =>
 window.addEventListener('hashchange', () => {
   if (!recorder && /(^#|&)(w|pb|py|today|ftp|maxhr|hrz)=/.test(location.hash)) location.reload();
 });
+
+// Offline: a service worker keeps the app on this computer (production only, not in `npm run dev`).
+if (import.meta.env.PROD && 'serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => undefined);
