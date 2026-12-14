@@ -54,7 +54,30 @@ export function wholeWindow(t: number, workout: Workout | null): [number, number
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
-export function renderChart(samples: Sample[], settings: Settings, workout: Workout | null = null, whole = false): SVGSVGElement {
+export interface ChartOpts { bars?: number; smooth?: number }
+
+/** Power smoothing by how much time the chart shows: longer views, calmer line. */
+export const SMOOTHING: [number, number][] = [
+  [30 * 60, 3], // up to 30 min: 3 s
+  [60 * 60, 5], // up to 1 h: 5 s
+  [120 * 60, 8], // up to 2 h: 8 s
+  [Infinity, 10], // longer: 10 s
+];
+export const smoothingFor = (span: number): number => SMOOTHING.find(([upTo]) => span <= upTo)![1];
+
+/** Rolling mean over the last `n` seconds (power only; gaps count as 0). */
+function smoothed(samples: Sample[], n: number): number[] {
+  const out: number[] = new Array(samples.length);
+  let sum = 0;
+  for (let i = 0; i < samples.length; i++) {
+    sum += samples[i].power ?? 0;
+    if (i >= n) sum -= samples[i - n].power ?? 0;
+    out[i] = sum / Math.min(i + 1, n);
+  }
+  return out;
+}
+
+export function renderChart(samples: Sample[], settings: Settings, workout: Workout | null = null, whole = false, opts: ChartOpts = {}): SVGSVGElement {
   const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', class: 'ride-chart' });
   const [start, end] = whole ? wholeWindow(samples.length, workout) : chartWindow(samples.length, workout);
   const span = end - start;
@@ -79,30 +102,44 @@ export function renderChart(samples: Sample[], settings: Settings, workout: Work
   }
 
   // Fixed-size buckets aligned to the window, so a recorded bar never changes.
-  const bucket = span / BARS;
+  // Power gets one bar per screen pixel (opts.bars), smoothed by how long the
+  // view is. HR and cadence stay at BARS so their lines stay calm.
+  const bars = opts.bars ?? BARS;
+  const sm = smoothed(samples, opts.smooth ?? smoothingFor(span));
+  const avgOf = (slice: Sample[], key: 'power' | 'hr' | 'cadence') => {
+    const vals = slice.map((s) => s[key]).filter((v): v is number => v !== null);
+    return vals.length ? vals.reduce((a, v) => a + v, 0) / vals.length : null;
+  };
+  const each = (n: number, fn: (from: number, to: number) => void) => {
+    const bucket = span / n;
+    for (let b = 0; b < n; b++) {
+      const from = Math.floor(start + b * bucket);
+      const to = Math.min(Math.floor(start + (b + 1) * bucket), samples.length);
+      if (from >= samples.length) break;
+      if (to > from) fn(from, to);
+    }
+  };
+  // Bars of the same zone colour go into one path, so thousands of bars stay cheap.
+  const paths = new Map<string, string[]>();
+  each(bars, (from, to) => {
+    const part = sm.slice(from, to);
+    const p = part.reduce((a, v) => a + v, 0) / part.length;
+    const color = powerZone(p, settings).color;
+    const w = x(to) - x(from) + 0.3;
+    if (!paths.has(color)) paths.set(color, []);
+    paths.get(color)!.push(`M${x(from).toFixed(2)} ${H}V${yP(p).toFixed(1)}h${w.toFixed(2)}V${H}z`);
+  });
+  for (const [fill, d] of paths) svg.append(svgEl('path', { d: d.join(''), fill, class: 'done-bar' }));
   const hrPts: [string, number][] = [];
   const rpmPts: [string, number][] = [];
-  for (let b = 0; b < BARS; b++) {
-    const from = Math.floor(start + b * bucket);
-    const to = Math.min(Math.floor(start + (b + 1) * bucket), samples.length);
-    if (from >= samples.length) break;
-    if (to <= from) continue;
+  each(BARS, (from, to) => {
     const slice = samples.slice(from, to);
-    const avg = (key: 'power' | 'hr' | 'cadence') => {
-      const vals = slice.map((s) => s[key]).filter((v): v is number => v !== null);
-      return vals.length ? vals.reduce((a, v) => a + v, 0) / vals.length : null;
-    };
-    const p = avg('power') ?? 0;
-    svg.append(svgEl('rect', {
-      x: x(from), y: yP(p), width: x(to) - x(from) + 0.6, height: H - yP(p),
-      fill: powerZone(p, settings).color, class: 'done-bar',
-    }));
     const mid = ((x(from) + x(to)) / 2).toFixed(1);
-    const hr = avg('hr');
+    const hr = avgOf(slice, 'hr');
     if (hr !== null) hrPts.push([mid, hr]);
-    const rpm = avg('cadence');
+    const rpm = avgOf(slice, 'cadence');
     if (rpm !== null) rpmPts.push([mid, rpm]);
-  }
+  });
   const peak = Math.max(HR_RPM_TOP, ...hrPts.map((p) => p[1]), ...rpmPts.map((p) => p[1]));
   const range = [HR_RPM_LOW, Math.ceil(peak / 10) * 10];
   const line = (pts: [string, number][]) => pts.map(([m, v]) => `${m},${scale(v, range).toFixed(1)}`).join(' ');
