@@ -173,6 +173,11 @@ async function renderHistory(): Promise<void> {
   }));
 }
 
+/** Screen pixels across a chart, so power gets one bar per pixel. */
+function chartPixels(el: HTMLElement): number {
+  return Math.max(200, Math.round((el.clientWidth || innerWidth) * devicePixelRatio));
+}
+
 // ---------- One past ride (from History) ----------
 
 const rdHover: { state: HoverState | null } = { state: null };
@@ -213,7 +218,7 @@ async function openRide(r: SavedRide): Promise<void> {
   $('rd-curve').replaceChildren(renderPowerCurve(ride, mergeCurves(loadBestCurve(), ride), mergeCurves(loadYearCurve(), ride)));
   $('rd-records').textContent = '';
   const plan = r.plan ?? null;
-  $('rd-plot').replaceChildren(renderChart(read.samples, at, plan, true));
+  $('rd-plot').replaceChildren(renderChart(read.samples, at, plan, true, { bars: chartPixels($('rd-plot')) }));
   rdHover.state = { samples: read.samples, workout: plan, laps: read.laps, settings: at, whole: true };
   rdRefresh();
 }
@@ -772,7 +777,7 @@ function renderRide(): void {
   if (liveStatsAt !== seconds) {
     liveStats = computeStats(recorder.data.samples, settings);
     liveStatsAt = seconds;
-    $('live-plot').replaceChildren(renderChart(recorder.data.samples, settings, workout));
+    $('live-plot').replaceChildren(renderChart(recorder.data.samples, settings, workout, false, { bars: chartPixels($('live-plot')) }));
     refreshChartHover();
     beepForBlocks(seconds);
     if (workout) {
