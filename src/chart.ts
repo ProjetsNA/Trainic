@@ -58,11 +58,10 @@ export interface ChartOpts { bars?: number; smooth?: number }
 
 /** Power smoothing by how much time the chart shows: longer views, calmer line. */
 export const SMOOTHING: [number, number][] = [
-  [45 * 60, 3], // up to 45 min: 3 s
-  [90 * 60, 5], // up to 1 h 30: 5 s
-  [150 * 60, 8], // up to 2 h 30: 8 s
-  [210 * 60, 10], // up to 3 h 30: 10 s
-  [Infinity, 15], // longer: 15 s
+  [30 * 60, 3], // up to 30 min: 3 s
+  [60 * 60, 5], // up to 1 h: 5 s
+  [120 * 60, 8], // up to 2 h: 8 s
+  [Infinity, 10], // longer: 10 s
 ];
 export const smoothingFor = (span: number): number => SMOOTHING.find(([upTo]) => span <= upTo)![1];
 
