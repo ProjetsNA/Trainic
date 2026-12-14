@@ -493,3 +493,23 @@ body.mini .bp-left { font-size: 13px; }
 body.mini .phone-sub, body.mini .phone-power small { white-space: nowrap; }
 body.mini .phone-next { grid-area: auto; grid-column: 1 / -1; grid-row: 3; justify-self: start; }
 body.mini .phone-time { grid-area: auto; grid-column: 2; grid-row: 3; justify-self: end; }
+
+/* One past ride (History). */
+.history-list li.openable { cursor: pointer; }
+.history-list li.openable:hover { background: rgba(255, 255, 255, 0.04); }
+.ride-dialog { width: min(1240px, 94vw); }
+.rd { display: flex; flex-direction: column; gap: clamp(8px, 1.8vh, 18px); min-height: 0; }
+.rd-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+.rd-head h2 { margin: 0; }
+.rd-debrief { margin-left: auto; font-size: 1.1rem; }
+.rd-note { margin: 0; font-style: italic; }
+.rd-top { display: grid; grid-template-columns: 1fr 1.25fr; gap: clamp(16px, 2.5vw, 32px); align-items: start; }
+.rd-cp .cp-title { margin-top: 0; }
+.rd-cp .chart { margin-top: 0; }
+.rd-chart { position: relative; }
+.rd-chart .ride-chart { width: 100%; height: clamp(110px, 26vh, 340px); display: block; }
+@media (max-width: 900px) { .rd-top { grid-template-columns: 1fr; } }
+
+/* Settings: when the window is too short, the sections scroll and Save / Cancel stay in view. */
+.settings-form > .recap-actions { position: sticky; bottom: -24px; margin: 0 -28px -24px; padding: 12px 28px 16px; background: var(--panel); border-top: 1px solid var(--line); z-index: 1; }
+@media (max-height: 700px) { .settings-form > .recap-actions { bottom: -14px; margin: 0 -20px -14px; padding: 10px 20px 12px; } }

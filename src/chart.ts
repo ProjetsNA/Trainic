@@ -44,11 +44,16 @@ function shiftedStart(t: number): number {
   return t <= WINDOW_S ? 0 : Math.ceil((t - WINDOW_S) / SHIFT_S) * SHIFT_S;
 }
 
+/** A past ride's window: all of it (and all of the plan, if it was cut short). */
+export function wholeWindow(t: number, workout: Workout | null): [number, number] {
+  return [0, Math.max(t, workout ? totalSeconds(workout) : 0, 1)];
+}
+
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
-export function renderChart(samples: Sample[], settings: Settings, workout: Workout | null = null): SVGSVGElement {
+export function renderChart(samples: Sample[], settings: Settings, workout: Workout | null = null, whole = false): SVGSVGElement {
   const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', class: 'ride-chart' });
-  const [start, end] = chartWindow(samples.length, workout);
+  const [start, end] = whole ? wholeWindow(samples.length, workout) : chartWindow(samples.length, workout);
   const span = end - start;
   const x = (t: number) => ((t - start) / span) * W;
   const scale = (v: number, [lo, hi]: number[]) => H - clamp((v - lo) / (hi - lo), 0, 1) * (H - 2);
@@ -98,7 +103,7 @@ export function renderChart(samples: Sample[], settings: Settings, workout: Work
   if (rpmPts.length > 1) svg.append(svgEl('polyline', { points: rpmPts.join(' '), class: 'rpm-line' }));
   if (hrPts.length > 1) svg.append(svgEl('polyline', { points: hrPts.join(' '), class: 'hr-line' }));
 
-  if (workout) svg.append(svgEl('line', { x1: x(samples.length), x2: x(samples.length), y1: 0, y2: H, class: 'now-line' }));
+  if (workout && !whole) svg.append(svgEl('line', { x1: x(samples.length), x2: x(samples.length), y1: 0, y2: H, class: 'now-line' }));
   return svg;
 }
 
@@ -235,7 +240,11 @@ export function renderPowerCurve(
     if (b !== undefined) tip.append(Object.assign(document.createElement('span'), { className: 'cp-tip-best', textContent: `PR ${Math.round(b)} W` }));
     if (yv !== undefined) tip.append(Object.assign(document.createElement('span'), { className: 'cp-tip-year', textContent: `365 days ${Math.round(yv)} W` }));
     if (r !== undefined) tip.append(Object.assign(document.createElement('span'), { className: 'cp-tip-ride', textContent: `this ride ${Math.round(r)} W` }));
-    tip.style.left = `${(lx(d) / CW) * 100}%`;
+    const at = lx(d) / CW;
+    tip.style.left = `${at * 100}%`;
+    // Near an edge the labels lean inwards instead of spilling out.
+    tip.style.transform = at > 0.85 ? 'translateX(calc(-100% - 6px))' : at < 0.15 ? 'translateX(6px)' : '';
+    tip.style.alignItems = at > 0.85 ? 'flex-end' : at < 0.15 ? 'flex-start' : '';
   };
   const rideDurations = CURVE_DURATIONS.filter((d) => ride[d] !== undefined);
   show(rideDurations[rideDurations.length - 1] ?? durations[0]);
