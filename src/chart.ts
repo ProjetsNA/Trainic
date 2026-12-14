@@ -1,5 +1,6 @@
 // The ride chart: power (coloured by zone), heart rate and cadence on fixed
-// scales. The time axis never moves while you ride: it shows the first hour,
+// scales. Heart rate and cadence share one 0-200 scale, so the HR line sits
+// above the cadence line instead of crossing it. The time axis never moves while you ride: it shows the first hour,
 // and once you pass the end it shifts by 30 min, leaving 30 min of room.
 // With a workout loaded, the whole plan is drawn behind it.
 
@@ -14,8 +15,7 @@ const BARS = 500; // bars across the chart
 const WINDOW_S = 3600;
 const SHIFT_S = 1800;
 const POWER_TOP = 1.75; // of FTP
-const HR_RANGE = [50, 200];
-const RPM_RANGE = [0, 150];
+const HR_RPM_RANGE = [0, 200]; // one scale for bpm and rpm
 
 function svgEl<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number>): SVGElementTagNameMap[K] {
   const node = document.createElementNS(NS, tag);
@@ -86,9 +86,9 @@ export function renderChart(samples: Sample[], settings: Settings, workout: Work
     }));
     const mid = ((x(from) + x(to)) / 2).toFixed(1);
     const hr = avg('hr');
-    if (hr !== null) hrPts.push(`${mid},${scale(hr, HR_RANGE).toFixed(1)}`);
+    if (hr !== null) hrPts.push(`${mid},${scale(hr, HR_RPM_RANGE).toFixed(1)}`);
     const rpm = avg('cadence');
-    if (rpm !== null) rpmPts.push(`${mid},${scale(rpm, RPM_RANGE).toFixed(1)}`);
+    if (rpm !== null) rpmPts.push(`${mid},${scale(rpm, HR_RPM_RANGE).toFixed(1)}`);
   }
   if (rpmPts.length > 1) svg.append(svgEl('polyline', { points: rpmPts.join(' '), class: 'rpm-line' }));
   if (hrPts.length > 1) svg.append(svgEl('polyline', { points: hrPts.join(' '), class: 'hr-line' }));

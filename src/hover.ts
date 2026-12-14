@@ -9,8 +9,9 @@ import { formatDuration } from './stats';
 import { blockPosition, stepPill, stepWatts, totalSeconds, type Workout } from './workout';
 
 
-const HR_RANGE: [number, number] = [50, 200];
-const RPM_TOP = 150;
+// Same 0-200 scale as the ride chart, for both bpm and rpm.
+const HR_RANGE: [number, number] = [0, 200];
+const RPM_TOP = 200;
 
 export interface HoverState {
   samples: Sample[];
