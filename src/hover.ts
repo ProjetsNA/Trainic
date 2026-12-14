@@ -9,9 +9,9 @@ import { formatDuration } from './stats';
 import { blockPosition, stepPill, stepWatts, totalSeconds, type Workout } from './workout';
 
 
-// Same 0-200 scale as the ride chart, for both bpm and rpm.
-const HR_RANGE: [number, number] = [0, 200];
-const RPM_TOP = 200;
+// Same 40-200 scale as the ride chart, for both bpm and rpm.
+const HR_RANGE: [number, number] = [40, 200];
+const rpmFrac = (v: number) => (v - HR_RANGE[0]) / (HR_RANGE[1] - HR_RANGE[0]);
 
 export interface HoverState {
   samples: Sample[];
@@ -184,8 +184,8 @@ function actual(s: HoverState, st: Stats, target: number | null, watts: string, 
   if (st.rpm !== null) {
     const cad = cadence ? (cadence[0] === cadence[1] ? `${cadence[0]}` : `${cadence[0]}–${cadence[1]}`) : '';
     out.push(row('Cadence', cad ? `<b>${st.rpm}</b> / ${cad} rpm` : `<b>${st.rpm}</b> rpm`));
-    const b = bar(st.rpm / RPM_TOP, null, '#cbd5e1');
-    if (cadence) for (const c of new Set(cadence)) b.append(tick(c / RPM_TOP));
+    const b = bar(rpmFrac(st.rpm), null, '#cbd5e1');
+    if (cadence) for (const c of new Set(cadence)) b.append(tick(rpmFrac(c)));
     out.push(b);
   }
   return out;
