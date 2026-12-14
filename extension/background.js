@@ -1,6 +1,7 @@
 // Trainic for Nolio: the extension's background worker.
 // It only ever does four things, all with the Nolio account signed in to this Chrome:
-//   1. read today's home trainer session (its .zwo steps, or its name and duration),
+//   1. read the home trainer sessions of a few days around today (their .zwo steps, or
+//      their name and duration),
 //   2. read FTP, max heart rate and heart rate zones,
 //   3. open (or bring forward) Trainic,
 //   4. send a saved ride's .fit to Nolio, the way Nolio's own "Import" button does.
@@ -65,6 +66,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     ? today(msg.date).then(
       (r) => { remember(r.none ? 'Nothing planned today' : r.name ?? 'Workout of the day'); return r; },
       (err) => { remember(err?.message ?? 'Nolio could not be read'); throw err; })
+    : msg.type === 'days' ? days(msg.from, msg.to).then(
+      (r) => { remember(`${Object.values(r.days).flat().length} sessions, ${msg.from} to ${msg.to}`); return r; },
+      (err) => { remember(err?.message ?? 'Nolio could not be read'); throw err; })
     : msg.type === 'upload' ? upload(msg) : null;
   if (!work) return false;
   work.then(reply, (err) => reply({ ok: false, error: err?.message ?? String(err) }));
@@ -116,12 +120,16 @@ async function today(date) {
     get(`/calendar/events/prev/?${q('event_mode=sports')}`),
     settings(uid).catch(() => ({})),
   ]);
-  // Home trainer sessions, any language: Nolio marks them with its "ht" sport icon.
   const sessions = (Array.isArray(planned) ? planned : [])
-    .filter((e) => String(e.start ?? '').startsWith(date) && /\/ht\.png$/.test(e.logo ?? '') && /^tp-\d+$/.test(e.id ?? ''))
+    .filter((e) => String(e.start ?? '').startsWith(date) && homeTrainer(e))
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   const s = sessions[0];
   if (!s) return { ok: true, none: true, ...numbers };
+  return { ok: true, w: await sessionZwo(s), name: s.title || 'Workout of the day', ...numbers };
+}
+
+/** One planned session as a .zwo (base64url): its steps, or its name and planned time. */
+async function sessionZwo(s) {
   const pk = s.id.slice(3);
   const name = s.title || 'Workout of the day';
   let zwo = null;
@@ -136,8 +144,35 @@ async function today(date) {
     const secs = Math.max(60, Math.round(Number(s.duration) || 3600));
     zwo = `<workout_file><name>${escapeXml(name)}</name><sportType>bike</sportType><workout><FreeRide Duration="${secs}"/></workout></workout_file>`;
   }
-  return { ok: true, w: b64url(zwo), name, ...numbers };
+  return b64url(zwo);
 }
+
+/** Home trainer sessions, any language: Nolio marks them with its "ht" sport icon. */
+const homeTrainer = (e) => /\/ht\.png$/.test(e.logo ?? '') && /^tp-\d+$/.test(e.id ?? '');
+
+/**
+ * Every home trainer session from one day to another (YYYY-MM-DD, both included), and the
+ * rider's numbers. One calendar request for the whole range, then one per session with steps.
+ * Answer: days = { 'YYYY-MM-DD': [.zwo base64url, ...] }, every day of the range present
+ * ([] = nothing planned).
+ */
+async function days(from, to) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from ?? '') || !/^\d{4}-\d{2}-\d{2}$/.test(to ?? '') || from > to || addDay(from, 31) < to) throw new Error('Bad dates');
+  const uid = await userId();
+  const q = `date_start=${from}&date_end=${addDay(to, 1)}&event_mode=sports&treeview_ids%5B%5D=${uid}&treeview_prefix%5B%5D=a&mobile=false&is_table_view=false&frame_plan_id=0`;
+  const [planned, numbers] = await Promise.all([get(`/calendar/events/prev/?${q}`), settings(uid).catch(() => ({}))]);
+  const out = {};
+  for (let d = from; d <= to; d = addDay(d, 1)) out[d] = [];
+  const sessions = (Array.isArray(planned) ? planned : [])
+    .filter((e) => homeTrainer(e) && out[String(e.start ?? '').slice(0, 10)])
+    .sort((a, b) => String(a.start).localeCompare(String(b.start)) || (a.order ?? 0) - (b.order ?? 0));
+  // A few at a time, so Nolio never sees a burst.
+  const zwos = [];
+  for (let i = 0; i < sessions.length; i += 3) zwos.push(...await Promise.all(sessions.slice(i, i + 3).map(sessionZwo)));
+  sessions.forEach((s, i) => out[String(s.start).slice(0, 10)].push(zwos[i]));
+  return { ok: true, days: out, ...numbers };
+}
+
 
 /** FTP and max heart rate from Nolio's metrics, and the heart rate zones. */
 async function settings(uid) {

@@ -12,6 +12,15 @@ export interface NolioToday {
   error?: string;
 }
 
+export interface NolioDays {
+  ok: boolean;
+  days?: Record<string, string[]>; // YYYY-MM-DD → that day's sessions as .zwo, base64url ([] = nothing planned)
+  ftp?: number;
+  maxhr?: number;
+  hrz?: number[];
+  error?: string;
+}
+
 export interface NolioUpload {
   ok: boolean;
   error?: string;
@@ -43,6 +52,15 @@ function ask<T extends { ok: boolean; error?: string }>(type: string, payload: o
 
 /** Today's session and settings, for the rider's local date (YYYY-MM-DD). */
 export const fetchToday = (date: string) => ask<NolioToday>('today', { date }, 30000);
+
+/** Extension 1.2 and later read a range of days in one go. */
+export function extensionReadsDays(): boolean {
+  const [major, minor] = (document.documentElement.dataset.trainicExt ?? '0.0').split('.').map(Number);
+  return major > 1 || (major === 1 && minor >= 2);
+}
+
+/** Every home trainer session from one day to another (both included), and settings. */
+export const fetchDays = (from: string, to: string) => ask<NolioDays>('days', { from, to }, 60000);
 
 /** Send a .fit to Nolio as a done session. */
 export function uploadToNolio(name: string, fit: Uint8Array, date: string): Promise<NolioUpload> {

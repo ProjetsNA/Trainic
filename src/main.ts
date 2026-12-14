@@ -19,7 +19,7 @@ import { detectBlocks } from './blocks';
 import { attachChartHover, attachLiveChartHover, refreshChartHover, type HoverState } from './hover';
 import QRCode from 'qrcode';
 import { curvesFromLink, readWorkoutFile, workoutFromLink } from './import';
-import { fetchToday, hasExtension, onRefreshRequest, uploadToNolio } from './nolio';
+import { extensionReadsDays, fetchDays, fetchToday, hasExtension, onRefreshRequest, uploadToNolio } from './nolio';
 import { calibrate, canControl, cancelCalibration, type CalStep, lastAnswer, onAnswer, releaseControl, resistanceMode, setResistance, setTargetPower } from './control';
 import { DEMO_WORKOUT, applyIntensity, formatStepDuration, stepPill, backStep, blocks, scaleStep, isUnstructured, stepColor, plannedFtpSeries, skipStep, stepAt, stepWatts, targetAt, targetRange, cadenceRange, renderBlockList, totalSeconds, type Workout } from './workout';
 
@@ -299,12 +299,20 @@ function applyNolioSettings(ftp: number, maxHr: number, zones: number[]): void {
     history.replaceState(null, '', location.pathname + location.search + (q.size ? `#${q}` : ''));
   }
 }
-// A workout in the link (#w=...) becomes today's workout: one click to start.
-// It is kept for the day, so the tile stays ready, and other open Trainic tabs pick it up.
-const TODAY_KEY = 'trainic.today';
+// Planned sessions from 3 days back to 7 days ahead, kept in this browser so the
+// Workout of the day tile can step through them. The extension reads them all from Nolio
+// in one go; a link (#w=..., #today=none) still sets today's.
+const TODAY_KEY = 'trainic.today'; // today's session from a link: { date, w } or { date, none }
+const PLAN_KEY = 'trainic.plan'; // { days: { 'YYYY-MM-DD': [.zwo base64url, ...] } }, [] = nothing planned
+const DAYS_BACK = 3;
+const DAYS_AHEAD = 7;
 let nolioState: '' | 'loading' | string = ''; // '', loading, or what went wrong
 let nolioSyncedAt = 0;
-const localDate = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD
+const localDate = (offset = 0) => {
+  const d = new Date();
+  d.setDate(d.getDate() + offset);
+  return d.toLocaleDateString('en-CA'); // YYYY-MM-DD
+};
 try {
   const q = new URLSearchParams(location.hash.slice(1));
   const w = q.get('w');
@@ -316,41 +324,119 @@ try {
   showBanner("The workout in this link can't be read. Free ride, or pick one in the library.");
 }
 
-function todaysWorkout(): Workout | null {
-  if (demoWorkout) return DEMO_WORKOUT;
+const readJson = <T,>(key: string): T | null => {
   try {
-    const saved = JSON.parse(localStorage.getItem(TODAY_KEY) ?? 'null') as { date: string; w?: string } | null;
-    return saved?.date === localDate() && saved.w ? workoutFromLink(`#w=${saved.w}`) : null;
+    return JSON.parse(localStorage.getItem(key) ?? 'null') as T | null;
+  } catch {
+    return null;
+  }
+};
+
+/** What is known for each day of the window: its sessions ([] = nothing planned), or undefined. */
+function plannedDays(): Map<string, string[] | undefined> {
+  const plan = readJson<{ days?: Record<string, string[]> }>(PLAN_KEY)?.days ?? {};
+  const link = readJson<{ date: string; w?: string; none?: boolean }>(TODAY_KEY);
+  const out = new Map<string, string[] | undefined>();
+  for (let i = -DAYS_BACK; i <= DAYS_AHEAD; i++) {
+    const date = localDate(i);
+    out.set(date, Array.isArray(plan[date]) ? plan[date] : undefined);
+  }
+  if (link?.date === localDate()) {
+    const fromPlan = out.get(link.date) ?? [];
+    // The link's workout comes first; Nolio's own copy of it is not repeated.
+    if (link.w) out.set(link.date, [link.w, ...fromPlan.filter((w) => w !== link.w)]);
+    else if (link.none && !fromPlan.length) out.set(link.date, []);
+  }
+  return out;
+}
+
+/** Keep the sessions Nolio sent, for the days of the window only (older days drop off). */
+function savePlan(days: Record<string, string[]>): void {
+  const keep: Record<string, string[]> = {};
+  for (let i = -DAYS_BACK; i <= DAYS_AHEAD; i++) {
+    const date = localDate(i);
+    const list = days[date];
+    if (Array.isArray(list)) keep[date] = list.filter((w) => typeof w === 'string' && !!workoutFromLink(`#w=${w}`));
+  }
+  localStorage.setItem(PLAN_KEY, JSON.stringify({ at: Date.now(), days: keep }));
+  // Nolio is now the source for today too: an older link for today steps aside.
+  if (keep[localDate()]) localStorage.removeItem(TODAY_KEY);
+}
+
+// The tile's stops: one per session, or one "nothing planned" per day. Today and days
+// Trainic knows about only; the arrows walk through them.
+interface Stop { date: string; w?: string }
+function stops(): Stop[] {
+  const today = localDate();
+  const out: Stop[] = [];
+  for (const [date, list] of plannedDays()) {
+    if (list === undefined) {
+      if (date === today) out.push({ date });
+    } else if (!list.length) out.push({ date });
+    else for (const w of list) out.push({ date, w });
+  }
+  return out;
+}
+let shown: Stop | null = null; // the stop the tile shows; null = today's first
+
+function currentStop(list = stops()): { stop: Stop; index: number } {
+  let index = shown ? list.findIndex((s) => s.date === shown!.date && s.w === shown!.w) : -1;
+  if (index < 0 && shown) index = list.findIndex((s) => s.date === shown!.date);
+  if (index < 0) index = Math.max(0, list.findIndex((s) => s.date === localDate()));
+  return { stop: list[index] ?? { date: localDate() }, index };
+}
+
+function shownWorkout(): Workout | null {
+  if (demoWorkout) return DEMO_WORKOUT;
+  const { stop } = currentStop();
+  try {
+    return stop.w ? workoutFromLink(`#w=${stop.w}`) : null;
   } catch {
     return null;
   }
 }
 
-/** Claude said nothing is planned in Nolio today. */
-function restDay(): boolean {
-  try {
-    const saved = JSON.parse(localStorage.getItem(TODAY_KEY) ?? 'null') as { date: string; none?: boolean } | null;
-    return saved?.date === localDate() && !!saved.none;
-  } catch {
-    return false;
-  }
+/** "Workout of the day", "Tomorrow", "Yesterday", "Thu 18 Dec". */
+function dayLabel(date: string): string {
+  if (date === localDate()) return 'Workout of the day';
+  if (date === localDate(1)) return 'Tomorrow';
+  if (date === localDate(-1)) return 'Yesterday';
+  return new Date(`${date}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 }
 
-// Workout of the day: ready to start, or waiting until Claude sends it ("my ride").
+function stepDay(dir: -1 | 1): void {
+  const list = stops();
+  const { index } = currentStop(list);
+  const next = list[index + dir];
+  if (!next) return;
+  shown = next.date === localDate() && next === list.find((s) => s.date === next.date) ? null : next;
+  renderToday();
+}
+
+// Workout of the day: ready to start, or waiting for Nolio (or Claude's "my ride").
 function renderToday(): void {
-  const today = todaysWorkout();
+  const list = stops();
+  const { stop, index } = currentStop(list);
+  const today = shownWorkout();
   const tile = $('today');
+  const isToday = stop.date === localDate();
   tile.classList.toggle('primary', !!today);
   tile.classList.toggle('waiting', !today);
-  $('free-ride').classList.toggle('primary', !today);
+  tile.classList.toggle('other-day', !isToday);
+  $('free-ride').classList.toggle('primary', !today && isToday);
+  $('today-title').textContent = dayLabel(stop.date);
+  $('day-prev').hidden = index <= 0;
+  $('day-next').hidden = index >= list.length - 1;
+  const sameDay = list.filter((s) => s.date === stop.date && s.w);
+  const nth = sameDay.length > 1 ? ` · ${sameDay.findIndex((s) => s.w === stop.w) + 1} of ${sameDay.length}` : '';
   // No steps in Nolio: name and duration only, ridden as a free ride.
   const structured = !!today && !isUnstructured(today);
   tile.classList.toggle('has-profile', structured);
   if (today) {
-    $('today-sub').textContent = structured ? workoutSummary(today) : `${today.name} · ${formatPlanned(totalSeconds(today))} · free ride`;
+    $('today-sub').textContent = (structured ? workoutSummary(today) : `${today.name} · ${formatPlanned(totalSeconds(today))} · free ride`) + nth;
     $('today-profile').replaceChildren(...(structured ? [renderWorkoutProfile(today, settings)] : []));
-  } else if (restDay()) {
-    $('today-sub').textContent = 'Nothing planned today.';
+  } else if (plannedDays().get(stop.date)?.length === 0) {
+    $('today-sub').textContent = 'Nothing planned.';
     $('today-profile').replaceChildren();
   } else {
     $('today-sub').textContent = nolioState === 'loading' ? 'Loading from Nolio…'
@@ -372,32 +458,54 @@ function workoutSummary(w: Workout): string {
   return `${w.name} · ${dur}${tss !== null ? ` · TSS ${tss}` : ''}`;
 }
 $('today').onclick = () => {
-  const today = todaysWorkout();
-  if (today) startRide(today);
+  const w = shownWorkout();
+  if (w) startRide(w);
   else if (hasExtension() && nolioState !== 'loading') syncFromNolio();
 };
+// The tile's thin arrow strips: a step back or forward through the planned days.
+for (const [id, dir] of [['day-prev', -1], ['day-next', 1]] as const) {
+  $(id).onclick = (e) => {
+    e.stopPropagation();
+    stepDay(dir);
+  };
+}
+// Back on Trainic after midnight, or after a while away: the tile shows today again.
+let shownSince = localDate();
+function backToToday(): void {
+  if (shownSince !== localDate()) {
+    shownSince = localDate();
+    shown = null;
+  }
+}
 
-// With the Trainic extension, today's workout, FTP and heart rate zones come straight from
-// Nolio: when Trainic opens, and again when you come back to it after a while.
+// With the Trainic extension, the planned sessions, FTP and heart rate zones come straight
+// from Nolio: when Trainic opens, and again when you come back to it after 10 minutes.
+// One read covers 3 days back to 7 days ahead; an older extension reads today only.
 async function syncFromNolio(): Promise<void> {
   if (!hasExtension() || recorder) return;
   nolioSyncedAt = Date.now();
   nolioState = 'loading';
   renderToday();
-  const res = await fetchToday(localDate());
+  const from = localDate(-DAYS_BACK);
+  const to = localDate(DAYS_AHEAD);
+  const res = extensionReadsDays() ? await fetchDays(from, to) : await fetchToday(localDate());
   nolioState = res.ok ? '' : res.error ?? 'Nolio could not be read.';
   if (res.ok) {
-    if (res.w && workoutFromLink(`#w=${res.w}`)) localStorage.setItem(TODAY_KEY, JSON.stringify({ date: localDate(), w: res.w }));
-    else if (res.none) localStorage.setItem(TODAY_KEY, JSON.stringify({ date: localDate(), none: true }));
+    if ('days' in res && res.days) savePlan(res.days);
+    else if ('w' in res && res.w && workoutFromLink(`#w=${res.w}`)) localStorage.setItem(TODAY_KEY, JSON.stringify({ date: localDate(), w: res.w }));
+    else if ('none' in res && res.none) localStorage.setItem(TODAY_KEY, JSON.stringify({ date: localDate(), none: true }));
     if (!recorder) applyNolioSettings(res.ftp ?? 0, res.maxhr ?? 0, parseZoneStarts((res.hrz ?? []).join(',')));
   }
   if (!recorder) renderToday();
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && !recorder && Date.now() - nolioSyncedAt > 10 * 60_000) syncFromNolio();
+  if (document.visibilityState !== 'visible' || recorder) return;
+  backToToday();
+  if (Date.now() - nolioSyncedAt > 10 * 60_000) syncFromNolio();
+  else renderToday();
 });
 onRefreshRequest(() => syncFromNolio());
-window.addEventListener('storage', (e) => e.key === TODAY_KEY && !recorder && renderToday());
+window.addEventListener('storage', (e) => (e.key === TODAY_KEY || e.key === PLAN_KEY) && !recorder && renderToday());
 $('workout').onclick = () => openLibrary();
 $('open-history').onclick = () => {
   renderHistory();
