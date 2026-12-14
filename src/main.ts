@@ -157,7 +157,18 @@ async function renderHistory(): Promise<void> {
         sendToNolio(r, `${r.title ?? 'Ride'}:`);
       };
     }
-    li.append(what, nums, ...(hasExtension() ? [nolio] : []), dl, del);
+    // Already uploaded by hand: mark it as sent, without sending it again.
+    const mark = document.createElement('button');
+    mark.className = 'ghost';
+    mark.textContent = 'Mark as sent';
+    mark.title = 'Already in Nolio (uploaded by hand): show it as sent';
+    mark.onclick = async () => {
+      r.uploaded = true;
+      await saveRide(r).catch(() => undefined);
+      renderHistory();
+    };
+    const nolioCtl = hasExtension() ? (r.uploaded ? [nolio] : [nolio, mark]) : [];
+    li.append(what, nums, ...nolioCtl, dl, del);
     return li;
   }));
 }
