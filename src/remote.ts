@@ -2,7 +2,8 @@
 // public broker (only to find each other); the numbers then go straight from
 // one to the other over WebRTC. The phone displays, and a tap on it pauses the ride.
 
-import { renderProgress } from './progress';
+import { mountScreen } from './screen';
+import { beep, primeAudio } from './beep';
 import Peer, { type DataConnection, type PeerOptions } from 'peerjs';
 
 export interface ScreenState {
@@ -12,6 +13,10 @@ export interface ScreenState {
   time: string;
   zoneColor: string | null;
   paused: boolean;
+  powerSub: string; // avg / NP / max
+  hrSub: string; // avg / max
+  cadSub: string; // avg / max
+  cal: { big: string; main: string; sub: string } | null; // the calibration screen, when it's up
   line: string; // workout name, time left, target
   block: string; // current block and its time left
   progress: BlockProgress | null; // where you are in the current block
@@ -115,6 +120,11 @@ export function startSharing(onStatus: (text: string) => void): Promise<string> 
 /** Shared before? Then the phone can find this page again after a reload. */
 export const sharingWasOn = (): boolean => localStorage.getItem(ON_KEY) === '1';
 
+/** Beeps on the phone too (a small one 3 s before a block change, one on the change). */
+export function sendBeep(kind: 'soon' | 'now'): void {
+  for (const c of conns) if (c.open) c.send({ cmd: 'beep', kind });
+}
+
 export function sendScreen(s: ScreenState): void {
   last = s;
   for (const c of conns) if (c.open) c.send(s);
@@ -123,33 +133,17 @@ export function sendScreen(s: ScreenState): void {
 // ---------- Phone side ----------
 
 export function runPhoneScreen(id: string, root: HTMLElement): void {
-  root.innerHTML = `
-    <div class="phone">
-      <div class="phone-line" data-line></div>
-      <div class="phone-block" data-block></div>
-      <div class="block-prog phone-prog" data-prog hidden>
-        <div class="bp-info"><span data-bp-rep></span><span data-bp-target></span><span class="bp-left" data-bp-left></span></div>
-        <div class="bp-segs" data-bp-segs></div>
-        <div class="bp-note" data-bp-note hidden></div>
-      </div>
-      <div class="phone-power" data-power-tile><span data-power>--</span></div>
-      <div class="phone-row">
-        <div><span data-hr>--</span><small>bpm</small></div>
-        <div><span data-cad>--</span><small>rpm</small></div>
-      </div>
-      <div class="phone-next" data-next hidden><span class="phone-next-label">Next</span><span class="pill" data-next-pill></span><b data-next-len></b><span class="phone-next-when" data-next-when></span></div>
-      <div class="phone-time" data-time>0:00</div>
-      <div class="phone-status" data-status>Looking for Trainic on your Mac…</div>
-      <div class="pause-sign phone-pause" data-pause hidden><span></span><span></span></div>
-    </div>`;
+  const update = mountScreen(root, true);
   const q = (sel: string) => root.querySelector<HTMLElement>(sel)!;
-  const fmt = (v: number | null) => (v === null ? '--' : String(Math.round(v)));
+  q('[data-status]').textContent = 'Looking for Trainic on your Mac…';
 
   // Keep the phone awake (needs a tap on some phones).
   const keepAwake = () => navigator.wakeLock?.request('screen').catch(() => undefined);
   keepAwake();
   root.addEventListener('click', keepAwake);
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && keepAwake());
+  // Phones only play sound after a tap: any tap turns the beeps on.
+  root.addEventListener('click', primeAudio);
 
   const me = new Peer(brokerOptions());
   let live: DataConnection | null = null;
@@ -163,29 +157,14 @@ export function runPhoneScreen(id: string, root: HTMLElement): void {
     c.on('open', () => {
       live = c;
       // The Mac sends numbers once a ride is under way.
-      q('[data-status]').textContent = gotData ? '' : 'Connected. Start a ride on your Mac.';
+      q('[data-status]').textContent = gotData ? '' : 'Connected. Tap once for the beeps, then start a ride on your Mac.';
     });
     c.on('data', (raw) => {
-      const d = raw as ScreenState;
+      const msg = raw as { cmd?: string; kind?: 'soon' | 'now' };
+      if (msg?.cmd === 'beep' && msg.kind) return beep(msg.kind);
       if (!gotData) q('[data-status]').textContent = '';
       gotData = true;
-      q('[data-power]').textContent = fmt(d.power);
-      q('[data-power-tile]').style.background = d.zoneColor && !d.paused ? d.zoneColor : '';
-      q('[data-hr]').textContent = fmt(d.hr);
-      q('[data-cad]').textContent = fmt(d.cadence);
-      q('[data-time]').textContent = d.time;
-      q('[data-pause]').hidden = !d.paused;
-      q('.phone').classList.toggle('paused', d.paused);
-      renderProgress(q('[data-prog]'), d.progress);
-      q('[data-line]').textContent = d.line;
-      q('[data-block]').textContent = d.block;
-      q('[data-next]').hidden = !d.next;
-      if (d.next) {
-        q('[data-next-pill]').textContent = d.next.pill;
-        q('[data-next-pill]').style.background = d.next.color;
-        q('[data-next-len]').textContent = d.next.length;
-        q('[data-next-when]').textContent = [d.next.watts, `in ${d.next.in}`].filter(Boolean).join(' · ');
-      }
+      update(raw as ScreenState);
     });
     c.on('close', () => {
       q('[data-status]').textContent = 'Connection lost. Reconnecting…';

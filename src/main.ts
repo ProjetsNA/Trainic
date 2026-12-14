@@ -8,10 +8,13 @@ import { createGauge, createHrGauge, createRpmGauge } from './gauge';
 import { openMini, closeMini, updateMini } from './mini';
 import { type Debrief, type SavedRide, deleteRide, listRides, saveRide, downloadFit, loadBestCurve, loadYearCurve, mergeCurves, saveBestCurve, addCurveHistory } from './storage';
 import { simEnabled, startSim } from './sim';
-import { beep, primeAudio } from './beep';
+import { beep as beepHere, primeAudio } from './beep';
+// Beeps on the Mac (heard with the Mini window too) and on the phone.
+const beep = (kind: 'soon' | 'now') => { beepHere(kind); sendBeep(kind); };
 import { LIBRARY } from './library';
-import { onPhonePause, sendScreen, sharingWasOn, startSharing, type BlockProgress, type NextStep } from './remote';
+import { onPhonePause, sendBeep, sendScreen, sharingWasOn, startSharing, type BlockProgress, type NextStep, type ScreenState } from './remote';
 import { renderProgress } from './progress';
+import { renderBattery, watchBattery } from './battery';
 import { attachChartHover, refreshChartHover } from './hover';
 import QRCode from 'qrcode';
 import { curvesFromLink, readWorkoutFile, workoutFromLink } from './import';
@@ -58,6 +61,10 @@ function deviceChip(kind: ble.Kind): HTMLElement {
 }
 
 ble.onStatus(renderDevices);
+
+// ---------- Battery ----------
+// Top right of the ride screen, where the browser can tell (Chrome on a Mac or PC).
+watchBattery((b) => renderBattery($('battery'), b));
 
 // ---------- Home ----------
 
@@ -762,27 +769,25 @@ function renderRide(): void {
   // Above the gauge: rep, target, countdown, and one segment per step of the block.
   const progress = workout ? blockProgress(workout, seconds) : null;
   renderProgress($('block-prog'), progress);
-  sendScreen({
+  // The phone and the Mini window show the same screen.
+  const screen: ScreenState = {
     power,
     hr: hrShown,
     cadence,
     time: formatDuration(seconds),
     zoneColor: power === null ? null : powerZone(power, settings).color,
     paused,
+    powerSub: $('power-sub').textContent ?? '',
+    hrSub: $('hr-sub').textContent ?? '',
+    cadSub: $('cadence-sub').textContent ?? '',
+    cal: $('cal-overlay').hidden ? null : { big: $('cal-big').textContent ?? '', main: $('cal-main').textContent ?? '', sub: $('cal-sub').textContent ?? '' },
     line: workout ? $('workout-line').textContent ?? '' : '',
     block: at && blockEl ? [blockEl.querySelector('.block-text')?.textContent, blockEl.querySelector('.block-left')?.textContent].filter(Boolean).join(' · ') : '',
     progress,
     next: workout && at ? nextStep(workout, at, seconds) : null,
-  });
-
-  updateMini({
-    power,
-    hr,
-    cadence,
-    time: formatDuration(seconds),
-    zone: power === null ? null : powerZone(power, settings),
-    paused,
-  });
+  };
+  sendScreen(screen);
+  updateMini(screen);
 }
 
 /** The step after the one under way (or free ride once the plan ends), for the phone. */
@@ -1063,7 +1068,7 @@ function toggleFullscreen(): void {
 }
 $('fullscreen').onclick = toggleFullscreen;
 
-const startMini = () => openMini().catch((err) => alert(`The mini window needs Chrome 116 or later. (${err.message})`));
+const startMini = () => openMini(togglePause).catch((err) => alert(`The mini window needs Chrome 116 or later. (${err.message})`));
 $('mini').onclick = startMini;
 
 function endRide(): void {
