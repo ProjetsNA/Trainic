@@ -18,8 +18,10 @@ export interface HoverState {
   workout: Workout | null;
   laps: number[];
   settings: Settings;
-  /** Past ride: the chart shows the whole ride, and a ride with no plan or laps reads bar by bar. */
+  /** Past ride: the chart shows the whole ride. */
   whole?: boolean;
+  /** `laps` are blocks found in the power (a past ride saved without its plan). */
+  found?: boolean;
 }
 
 let live: (() => void) | null = null;
@@ -50,7 +52,7 @@ export function attachChartHover(container: HTMLElement, getState: () => HoverSt
     if (frac < 0 || frac > 1) return hide();
     const [start, end] = s.whole ? wholeWindow(s.samples.length, s.workout) : chartWindow(s.samples.length, s.workout);
     const t = start + frac * (end - start);
-    const seg = segmentAt(s, t, (end - start) / 100);
+    const seg = segmentAt(s, t);
     if (!seg) return hide();
 
     const px = (sec: number) => rect.left - box.left + ((Math.max(start, Math.min(end, sec)) - start) / (end - start)) * rect.width;
@@ -95,7 +97,7 @@ interface Segment {
   render: () => Node[];
 }
 
-function segmentAt(s: HoverState, t: number, barSeconds: number): Segment | null {
+function segmentAt(s: HoverState, t: number): Segment | null {
   const done = s.samples.length;
   const w = s.workout;
   if (w && t < totalSeconds(w)) {
@@ -138,18 +140,7 @@ function segmentAt(s: HoverState, t: number, barSeconds: number): Segment | null
     const from = cuts[i];
     const to = cuts[i + 1];
     if (t < from || t >= to) continue;
-    // A past ride with no plan and no laps (rides saved before plans were kept): bar by bar.
-    if (s.whole && cuts.length === 2) {
-      const step = Math.max(10, Math.round(barSeconds));
-      const a = Math.floor(t / step) * step;
-      const b = Math.min(done, a + step);
-      return {
-        from: a,
-        to: b,
-        render: () => [header(null, `${formatDuration(a)}–${formatDuration(b)}`, '', ''), ...actual(s, stats(s.samples.slice(a, b)), null, '', null)],
-      };
-    }
-    const label = cuts.length > 2 ? `Lap ${i + 1}` : 'Free ride';
+    const label = cuts.length > 2 ? `${s.found ? 'Block' : 'Lap'} ${i + 1}` : 'Free ride';
     return {
       from,
       to,
@@ -159,14 +150,15 @@ function segmentAt(s: HoverState, t: number, barSeconds: number): Segment | null
   return null;
 }
 
-interface Stats { power: number | null; hr: number | null; hrMax: number | null; rpm: number | null }
+interface Stats { power: number | null; powerMax: number | null; hr: number | null; hrMax: number | null; rpm: number | null; rpmMax: number | null }
 
 function stats(samples: Sample[]): Stats {
   const vals = (k: 'power' | 'hr' | 'cadence', positive = false) =>
     samples.map((x) => x[k]).filter((v): v is number => v !== null && (!positive || v > 0));
   const avg = (v: number[]) => (v.length ? Math.round(v.reduce((a, x) => a + x, 0) / v.length) : null);
-  const hr = vals('hr');
-  return { power: avg(vals('power')), hr: avg(hr), hrMax: hr.length ? Math.max(...hr) : null, rpm: avg(vals('cadence', true)) };
+  const max = (v: number[]) => (v.length ? Math.round(v.reduce((a, x) => Math.max(a, x), 0)) : null);
+  const [p, hr, rpm] = [vals('power'), vals('hr'), vals('cadence', true)];
+  return { power: avg(p), powerMax: max(p), hr: avg(hr), hrMax: max(hr), rpm: avg(rpm), rpmMax: max(rpm) };
 }
 
 /** Rows for what you rode: each with a bar, and the target as a white tick. */
@@ -174,7 +166,7 @@ function actual(s: HoverState, st: Stats, target: number | null, watts: string, 
   const out: Node[] = [];
   if (st.power !== null) {
     const top = target ? target / 0.88 : s.settings.ftp * 1.5;
-    out.push(row('Power', target ? `<b>${st.power}</b> / ${watts}` : `<b>${st.power}</b> W`));
+    out.push(row('Power', `${target ? `<b>${st.power}</b> / ${watts}` : `<b>${st.power}</b> W`} · max ${st.powerMax}`));
     out.push(bar(st.power / top, target ? 0.88 : null, zoneColor(s, st.power)));
   }
   if (st.hr !== null) {
@@ -183,7 +175,7 @@ function actual(s: HoverState, st: Stats, target: number | null, watts: string, 
   }
   if (st.rpm !== null) {
     const cad = cadence ? (cadence[0] === cadence[1] ? `${cadence[0]}` : `${cadence[0]}–${cadence[1]}`) : '';
-    out.push(row('Cadence', cad ? `<b>${st.rpm}</b> / ${cad} rpm` : `<b>${st.rpm}</b> rpm`));
+    out.push(row('Cadence', `${cad ? `<b>${st.rpm}</b> / ${cad} rpm` : `<b>${st.rpm}</b> rpm`} · max ${st.rpmMax}`));
     const b = bar(rpmFrac(st.rpm), null, '#cbd5e1');
     if (cadence) for (const c of new Set(cadence)) b.append(tick(rpmFrac(c)));
     out.push(b);

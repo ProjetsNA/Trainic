@@ -15,6 +15,7 @@ import { LIBRARY } from './library';
 import { onPhonePause, sendBeep, sendScreen, sharingWasOn, startSharing, type BlockProgress, type NextStep, type ScreenState } from './remote';
 import { renderProgress } from './progress';
 import { renderBattery, watchBattery } from './battery';
+import { detectBlocks } from './blocks';
 import { attachChartHover, attachLiveChartHover, refreshChartHover, type HoverState } from './hover';
 import QRCode from 'qrcode';
 import { curvesFromLink, readWorkoutFile, workoutFromLink } from './import';
@@ -219,7 +220,10 @@ async function openRide(r: SavedRide): Promise<void> {
   $('rd-records').textContent = '';
   const plan = r.plan ?? null;
   $('rd-plot').replaceChildren(renderChart(read.samples, at, plan, true, { bars: chartPixels($('rd-plot')) }));
-  rdHover.state = { samples: read.samples, workout: plan, laps: read.laps, settings: at, whole: true };
+  // No plan and no laps (rides saved before plans were kept): blocks found in the power.
+  const found = !plan && !read.laps.length;
+  const laps = found ? detectBlocks(read.samples, at.ftp, (r.title ?? 'Free ride') === 'Free ride') : read.laps;
+  rdHover.state = { samples: read.samples, workout: plan, laps, settings: at, whole: true, found };
   rdRefresh();
 }
 
