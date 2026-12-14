@@ -15,6 +15,7 @@
     <section id="home" class="screen">
       <header class="home-head">
         <h1>Trainic</h1>
+        <button type="button" class="ghost info-btn" id="open-guide" title="How to use Trainic" aria-label="How to use Trainic">ⓘ</button>
       </header>
       <div class="devices" data-devices></div>
       <p id="bt-warning" class="warning" hidden>Bluetooth isn't available here. Use Chrome on your Mac.</p>
@@ -155,9 +156,40 @@
       </div>
     </dialog>
 
+    <!-- How to use Trainic: the ride screen, numbered. Opens from home (ⓘ) and Settings. -->
+    <dialog id="guide">
+      <div class="guide-head"><h2>How to use Trainic</h2><span>The ride screen</span><button type="button" class="ghost" id="guide-close">Close</button></div>
+      <div class="guide-body">
+        <div class="guide-pic">
+          <img src="/guide-ride.png" alt="The ride screen during a workout" />
+            <span class="guide-dot" style="left:0.8%;top:2.9%">1</span>
+            <span class="guide-dot" style="left:0.8%;top:11.6%">2</span>
+            <span class="guide-dot" style="left:45.5%;top:5.0%">3</span>
+            <span class="guide-dot" style="left:79.9%;top:4.4%">4</span>
+            <span class="guide-dot" style="left:31.0%;top:19.1%">5</span>
+            <span class="guide-dot" style="left:37.8%;top:33.3%">6</span>
+            <span class="guide-dot" style="left:7.5%;top:33.3%">7</span>
+            <span class="guide-dot" style="left:78.3%;top:33.3%">8</span>
+            <span class="guide-dot" style="left:2.8%;top:71.7%">9</span>
+        </div>
+        <ol class="guide-list">
+          <li><span class="guide-num">1</span><span><b>Workout</b> Name and time left. ERG on/off, intensity −/+ 1% (↑ ↓), Back / Next block (← →).</span></li>
+          <li><span class="guide-num">2</span><span><b>Plan</b> Every block as a pill. The one under way is highlighted with its time left.</span></li>
+          <li><span class="guide-num">3</span><span><b>Clock</b> Riding time only: it stops when you pause. Distance and TSS below.</span></li>
+          <li><span class="guide-num">4</span><span><b>Buttons &amp; devices</b> Mini window, Full screen, Menu (stats and power curve). Chips show trainer and heart rate; click one to connect.</span></li>
+          <li><span class="guide-num">5</span><span><b>Interval bar</b> Rep, target (W · % FTP · rpm) and countdown. One segment per interval; each keeps its average power until the next set.</span></li>
+          <li><span class="guide-num">6</span><span><b>Power</b> 3 s power, coloured by zone. The halo is the target range. Below: average / normalized power / max.</span></li>
+          <li><span class="guide-num">7</span><span><b>Heart rate</b> bpm now. Below: average / max.</span></li>
+          <li><span class="guide-num">8</span><span><b>Cadence</b> rpm now. Below: average / max. Turns into a gauge when a block has a cadence target.</span></li>
+          <li><span class="guide-num">9</span><span><b>Chart</b> Power, heart rate and cadence so far, with the whole plan behind. Hover for values.</span></li>
+          <li class="guide-extra"><span><b>Pause</b> Space, a tap on the phone, or 10 s without pedalling; pedal again to restart the clock. <b>Laps</b> L in free ride. Shortcuts can be turned off in Settings.</span></li>
+        </ol>
+      </div>
+    </dialog>
+
     <dialog id="settings">
       <form method="dialog" class="settings-form">
-        <h2>Settings</h2>
+        <div class="settings-head"><h2>Settings</h2><button type="button" class="ghost" id="settings-guide">How to use Trainic</button></div>
         <fieldset>
           <legend>Power</legend>
           <label>FTP (watts) <input id="ftp" type="number" min="50" max="600" required /></label>

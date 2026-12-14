@@ -2,6 +2,7 @@
 // public broker (only to find each other); the numbers then go straight from
 // one to the other over WebRTC. The phone displays, and a tap on it pauses the ride.
 
+import { keepScreenAwake } from './awake';
 import { mountScreen } from './screen';
 import { beep, primeAudio } from './beep';
 import Peer, { type DataConnection, type PeerOptions } from 'peerjs';
@@ -37,6 +38,7 @@ export interface BlockProgress {
   rep: string; // HTML, e.g. "Rep <b>2/3</b>", empty for a single block
   target: string; // HTML: current target in W and % (with where a ramp ends)
   left: string; // countdown of the step under way
+  avgs: string[]; // per segment: average power ridden in that interval (bare), or empty
   note: string; // coach note for this moment, or empty
   segs: { flex: number; color: string; fill: number }[];
 }
@@ -137,11 +139,9 @@ export function runPhoneScreen(id: string, root: HTMLElement): void {
   const q = (sel: string) => root.querySelector<HTMLElement>(sel)!;
   q('[data-status]').textContent = 'Looking for Trainic on your Mac…';
 
-  // Keep the phone awake (needs a tap on some phones).
-  const keepAwake = () => navigator.wakeLock?.request('screen').catch(() => undefined);
-  keepAwake();
-  root.addEventListener('click', keepAwake);
-  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && keepAwake());
+  // Keep the phone awake for as long as this page is open. If the phone refuses
+  // until it is touched, say so: a tap anywhere fixes it.
+  keepScreenAwake((on) => (q('[data-awake]').hidden = on));
   // Phones only play sound after a tap: any tap turns the beeps on.
   root.addEventListener('click', primeAudio);
 
@@ -149,7 +149,19 @@ export function runPhoneScreen(id: string, root: HTMLElement): void {
   let live: DataConnection | null = null;
   let gotData = false;
   // Tap anywhere: pause, or lift the pause (the clock restarts on the next pedal stroke).
+  // Full screen: where the browser allows it (Android), the first tap goes full screen
+  // (that tap doesn't pause). iPhone Safari doesn't let a page go full screen: there,
+  // opening it from the home screen drops Safari's bars, so say how once.
+  const canFull = document.fullscreenEnabled && !!document.documentElement.requestFullscreen;
+  const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
+  q('[data-full]').hidden = canFull || standalone || !/iPhone|iPod/.test(navigator.userAgent);
   root.addEventListener('click', () => {
+    if (canFull && !document.fullscreenElement) {
+      document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => undefined);
+      return;
+    }
+    // A tap made only to keep the screen on doesn't pause.
+    if (!q('[data-awake]').hidden) return;
     if (live?.open) live.send({ cmd: 'pause' });
   });
   const connect = () => {
@@ -163,6 +175,7 @@ export function runPhoneScreen(id: string, root: HTMLElement): void {
       const msg = raw as { cmd?: string; kind?: 'soon' | 'now' };
       if (msg?.cmd === 'beep' && msg.kind) return beep(msg.kind);
       if (!gotData) q('[data-status]').textContent = '';
+      q('[data-full]').hidden = true;
       gotData = true;
       update(raw as ScreenState);
     });

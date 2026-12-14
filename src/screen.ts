@@ -31,6 +31,8 @@ export function screenMarkup(withBattery: boolean): string {
         <div class="cal-main" data-cal-main></div>
         <div class="cal-sub" data-cal-sub></div>
       </div>
+      ${withBattery ? `<div class="phone-awake" data-awake hidden>Tap the screen to keep it on</div>
+      <div class="phone-full" data-full hidden>Full screen: Share ⬆︎ › Add to Home Screen, then open Trainic from there</div>` : ''}
       <div class="pause-sign phone-pause" data-pause hidden><span></span><span></span></div>
     </div>`;
 }

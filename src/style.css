@@ -248,6 +248,10 @@ body.mini {
 .phone-next-when { margin-left: auto; white-space: nowrap; }
 .phone-next .pill { padding: 2px 10px; border-radius: 999px; color: #fff; font-weight: 700; font-size: 0.95rem; }
 .phone-status { text-align: center; min-height: 1.2em; }
+.phone-awake { text-align: center; color: #eab308; font-size: 0.9em; }
+.phone-awake[hidden] { display: none; }
+.phone-full { text-align: center; color: var(--muted); font-size: 0.85em; }
+.phone-full[hidden] { display: none; }
 
 /* ---------- Home tiles ---------- */
 .tiles { flex: 1; display: grid; grid-template-columns: repeat(3, min(300px, 29vw)); grid-auto-rows: 160px; gap: 18px; align-content: center; justify-content: center; }
@@ -326,7 +330,7 @@ dialog { max-height: calc(100dvh - 24px); }
 
 /* Settings: sections side by side, so it fits a laptop screen. */
 .settings-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; max-height: none; overflow: visible; width: min(820px, 92vw); }
-.settings-form > h2, .settings-form > .recap-actions { grid-column: 1 / -1; }
+.settings-form > h2, .settings-form > .settings-head, .settings-form > .recap-actions { grid-column: 1 / -1; }
 .settings-form > .recap-actions { justify-content: flex-end; }
 .shortcut-list { display: flex; flex-direction: column; gap: 8px; }
 .shortcut-list label.check { display: grid; grid-template-columns: 18px 4.4em 1fr; gap: 10px; align-items: center; white-space: nowrap; }
@@ -359,6 +363,7 @@ kbd { min-width: 3.2em; text-align: center; padding: 2px 6px; border: 1px solid 
 .bp-segs u { position: absolute; inset: 0; opacity: 0.22; }
 .bp-segs i { position: relative; display: block; height: 100%; width: 0; transition: width 1s linear; }
 .bp-segs span.done i { opacity: 0.45; }
+.bp-segs .seg-avg { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: clamp(0.85rem, 2.2vh, 1.2rem); font-weight: 800; color: #fff; white-space: nowrap; text-shadow: 0 1px 2px #0008; pointer-events: none; }
 .phone-prog { width: 100%; margin: 0; }
 .phone-prog .bp-info { font-size: 1rem; }
 .phone-prog .bp-segs { height: 30px; }
@@ -410,6 +415,27 @@ kbd { min-width: 3.2em; text-align: center; padding: 2px 6px; border: 1px solid 
 .cal-big:empty { display: none; }
 .cal-main { font-size: clamp(18px, 3.2vh, 30px); font-weight: 600; }
 .cal-sub { color: var(--muted); font-size: clamp(14px, 2.4vh, 22px); }
+
+/* ---------- How to use Trainic ---------- */
+.info-btn { width: 40px; height: 40px; border-radius: 50%; padding: 0; font-size: 1.2rem; line-height: 1; }
+.settings-head { display: flex; align-items: center; gap: 12px; }
+.settings-head h2 { margin-right: auto; }
+#guide { width: min(1280px, 94vw); }
+.guide-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+.guide-head h2 { margin: 0; }
+.guide-head span { color: var(--muted); }
+.guide-head button { margin-left: auto; }
+.guide-body { display: grid; grid-template-columns: 1.55fr 1fr; gap: 22px; align-items: start; }
+.guide-pic { position: relative; max-width: calc((100dvh - 140px) * 1.6); }
+.guide-pic img { display: block; width: 100%; border: 1px solid var(--line); border-radius: 10px; }
+.guide-dot, .guide-num { width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 700; font-size: 13px; line-height: 24px; text-align: center; }
+.guide-dot { position: absolute; transform: translate(-50%, -50%); box-shadow: 0 0 0 3px var(--panel); }
+.guide-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 9px; font-size: 0.92rem; line-height: 1.35; color: var(--muted); max-height: calc(100dvh - 140px); overflow: auto; }
+.guide-list li { display: flex; gap: 10px; }
+.guide-list b { color: var(--text); }
+.guide-num { flex: none; }
+.guide-extra { margin-top: 6px; }
+@media (max-width: 900px) { .guide-body { grid-template-columns: 1fr; } }
 
 /* ---------- Battery ---------- */
 .battery { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 0.9rem; white-space: nowrap; }
