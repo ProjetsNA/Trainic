@@ -493,3 +493,19 @@ body.mini .bp-left { font-size: 13px; }
 body.mini .phone-sub, body.mini .phone-power small { white-space: nowrap; }
 body.mini .phone-next { grid-area: auto; grid-column: 1 / -1; grid-row: 3; justify-self: start; }
 body.mini .phone-time { grid-area: auto; grid-column: 2; grid-row: 3; justify-self: end; }
+
+/* One past ride (History). */
+.history-list li.openable { cursor: pointer; }
+.history-list li.openable:hover { background: rgba(255, 255, 255, 0.04); }
+.ride-dialog { width: min(1240px, 94vw); }
+.rd { display: flex; flex-direction: column; gap: clamp(8px, 1.8vh, 18px); min-height: 0; }
+.rd-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+.rd-head h2 { margin: 0; }
+.rd-debrief { margin-left: auto; font-size: 1.1rem; }
+.rd-note { margin: 0; font-style: italic; }
+.rd-top { display: grid; grid-template-columns: 1fr 1.25fr; gap: clamp(16px, 2.5vw, 32px); align-items: start; }
+.rd-cp .cp-title { margin-top: 0; }
+.rd-cp .chart { margin-top: 0; }
+.rd-chart { position: relative; }
+.rd-chart .ride-chart { width: 100%; height: clamp(110px, 26vh, 340px); display: block; }
+@media (max-width: 900px) { .rd-top { grid-template-columns: 1fr; } }

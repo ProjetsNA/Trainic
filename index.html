@@ -245,6 +245,27 @@
       </div>
     </dialog>
 
+    <!-- One past ride, opened from History: its stats, power curve and chart (hover reads each block). -->
+    <dialog id="ride-dialog" class="ride-dialog">
+      <div class="rd">
+        <div class="rd-head">
+          <h2 id="rd-title"></h2>
+          <span id="rd-when" class="muted"></span>
+          <span id="rd-debrief" class="rd-debrief"></span>
+        </div>
+        <div class="rd-top">
+          <div class="recap-grid" id="rd-grid"></div>
+          <div class="rd-cp">
+            <h3 class="cp-title">Critical power <span id="rd-records" class="cp-records"></span></h3>
+            <div class="chart" id="rd-curve"></div>
+          </div>
+        </div>
+        <div class="rd-chart" id="rd-chart"><div id="rd-plot"></div></div>
+        <p id="rd-note" class="muted rd-note" hidden></p>
+        <div class="recap-actions"><button id="rd-close" class="choice">Back</button></div>
+      </div>
+    </dialog>
+
     <dialog id="screen-dialog">
       <div class="library">
         <h2>Phone screen</h2>
