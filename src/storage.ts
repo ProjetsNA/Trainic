@@ -1,3 +1,5 @@
+import type { Workout } from './workout';
+
 // Finished rides, kept in this browser (IndexedDB) so they can be downloaded
 // again or uploaded to Nolio later.
 
@@ -10,6 +12,7 @@ export interface SavedRide {
   avgPower: number | null;
   uploaded: boolean;
   debrief?: Debrief;
+  plan?: Workout; // the workout as ridden (Next/Back, intensity); none for free rides and older rides
 }
 
 /** How the ride felt (0 awful … 100 great), effort 1-10, and a note. All optional. */

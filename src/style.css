@@ -493,3 +493,36 @@ body.mini .bp-left { font-size: 13px; }
 body.mini .phone-sub, body.mini .phone-power small { white-space: nowrap; }
 body.mini .phone-next { grid-area: auto; grid-column: 1 / -1; grid-row: 3; justify-self: start; }
 body.mini .phone-time { grid-area: auto; grid-column: 2; grid-row: 3; justify-self: end; }
+
+/* One past ride (History). */
+.history-list li.openable { cursor: pointer; }
+.history-list li.openable:hover { background: rgba(255, 255, 255, 0.04); }
+.ride-dialog { width: min(1240px, 94vw); }
+.rd { display: flex; flex-direction: column; gap: clamp(8px, 1.8vh, 18px); min-height: 0; }
+.rd-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+.rd-head h2 { margin: 0; }
+.rd-debrief { margin-left: auto; font-size: 1.1rem; }
+.rd-note { margin: 0; font-style: italic; }
+.rd-top { display: grid; grid-template-columns: 1fr 1.25fr; gap: clamp(16px, 2.5vw, 32px); align-items: start; }
+.rd-cp .cp-title { margin-top: 0; }
+.rd-cp .chart { margin-top: 0; }
+.rd-chart { position: relative; }
+.rd-chart .ride-chart { width: 100%; height: clamp(110px, 26vh, 340px); display: block; }
+/* A: all numbers on top, the chart below, no power curve. */
+.ride-dialog.v-a .rd-top { grid-template-columns: 1fr; }
+.ride-dialog.v-a .rd-top .recap-grid { grid-template-columns: repeat(5, 1fr); }
+.ride-dialog.v-a .rd-cp { display: none; }
+.ride-dialog.v-a .rd-chart .ride-chart { height: clamp(140px, 40vh, 460px); }
+/* C: one thin line of numbers, then the chart with the power curve beside it. */
+.ride-dialog.v-c .rd { display: grid; grid-template-columns: 2.3fr 1fr; grid-template-areas: 'head head' 'grid grid' 'chart cp' 'note note' 'act act'; }
+.ride-dialog.v-c .rd-head { grid-area: head; }
+.ride-dialog.v-c .rd-top { display: contents; }
+.ride-dialog.v-c .recap-grid { grid-area: grid; grid-template-columns: repeat(10, auto); gap: 8px 18px; }
+.ride-dialog.v-c .recap-grid .value { font-size: 1.15rem; }
+.ride-dialog.v-c .recap-grid .label { font-size: 0.75rem; }
+.ride-dialog.v-c .rd-cp { grid-area: cp; align-self: center; }
+.ride-dialog.v-c .rd-chart { grid-area: chart; align-self: end; }
+.ride-dialog.v-c .rd-chart .ride-chart { height: clamp(140px, 36vh, 420px); }
+.ride-dialog.v-c .rd-note { grid-area: note; }
+.ride-dialog.v-c .recap-actions { grid-area: act; }
+@media (max-width: 900px) { .rd-top { grid-template-columns: 1fr; } }

@@ -2,32 +2,30 @@
 // A planned block shows its target; a done one shows target vs what you rode,
 // as bars with a white tick at the target (design B).
 
-import { chartWindow } from './chart';
+import { chartWindow, wholeWindow } from './chart';
 import type { Sample } from './recorder';
 import { powerZone, type Settings } from './settings';
 import { formatDuration } from './stats';
 import { blockPosition, stepPill, stepWatts, totalSeconds, type Workout } from './workout';
+
+
+const HR_RANGE: [number, number] = [50, 200];
+const RPM_TOP = 150;
 
 export interface HoverState {
   samples: Sample[];
   workout: Workout | null;
   laps: number[];
   settings: Settings;
+  /** Past ride: the chart shows the whole ride, and a ride with no plan or laps reads bar by bar. */
+  whole?: boolean;
 }
 
-const HR_RANGE: [number, number] = [50, 200];
-const RPM_TOP = 150;
+let live: (() => void) | null = null;
 
-let root: HTMLElement;
-let band: HTMLElement;
-let cursor: HTMLElement;
-let tip: HTMLElement;
-let getState: () => HoverState | null;
-let mouseX: number | null = null;
-
-export function attachChartHover(container: HTMLElement, state: () => HoverState | null): void {
-  root = container;
-  getState = state;
+/** Hover cards on a ride chart; returns a function that redraws the card. */
+export function attachChartHover(container: HTMLElement, getState: () => HoverState | null): () => void {
+  let mouseX: number | null = null;
   const div = (cls: string) => {
     const el = document.createElement('div');
     el.className = cls;
@@ -35,52 +33,59 @@ export function attachChartHover(container: HTMLElement, state: () => HoverState
     container.append(el);
     return el;
   };
-  band = div('hover-band');
-  cursor = div('hover-cursor');
-  tip = div('hover-tip');
+  const band = div('hover-band');
+  const cursor = div('hover-cursor');
+  const tip = div('hover-tip');
+  const hide = () => { band.hidden = cursor.hidden = tip.hidden = true; };
+
+  const refresh = (): void => {
+    if (mouseX === null) return;
+    const s = getState();
+    const svg = container.querySelector('svg');
+    if (!s || !svg) return hide();
+    const rect = svg.getBoundingClientRect();
+    const box = container.getBoundingClientRect();
+    const frac = (mouseX - rect.left) / rect.width;
+    if (frac < 0 || frac > 1) return hide();
+    const [start, end] = s.whole ? wholeWindow(s.samples.length, s.workout) : chartWindow(s.samples.length, s.workout);
+    const t = start + frac * (end - start);
+    const seg = segmentAt(s, t, (end - start) / 100);
+    if (!seg) return hide();
+
+    const px = (sec: number) => rect.left - box.left + ((Math.max(start, Math.min(end, sec)) - start) / (end - start)) * rect.width;
+    const top = rect.top - box.top;
+    Object.assign(band.style, { left: `${px(seg.from)}px`, width: `${px(seg.to) - px(seg.from)}px`, top: `${top}px`, height: `${rect.height}px` });
+    Object.assign(cursor.style, { left: `${px(t)}px`, top: `${top}px`, height: `${rect.height}px` });
+    tip.replaceChildren(...seg.render());
+    band.hidden = cursor.hidden = tip.hidden = false;
+
+    // Right of the mouse, or left of it near the right edge; at the top of the chart.
+    const w = tip.offsetWidth;
+    let left = px(t) + 14;
+    if (left + w > rect.right - box.left) left = px(t) - 14 - w;
+    tip.style.left = `${Math.max(0, left)}px`;
+    tip.style.top = `${top + 8}px`;
+  };
   container.addEventListener('pointermove', (e) => {
     if (e.pointerType === 'touch') return;
     mouseX = e.clientX;
-    refreshChartHover();
+    refresh();
   });
   container.addEventListener('pointerleave', () => {
     mouseX = null;
     hide();
   });
+  return refresh;
 }
 
-function hide(): void {
-  band.hidden = cursor.hidden = tip.hidden = true;
+/** The live ride chart's hover. */
+export function attachLiveChartHover(container: HTMLElement, getState: () => HoverState | null): void {
+  live = attachChartHover(container, getState);
 }
 
-/** Redraws the card for the last mouse position; called again as the ride goes on. */
+/** Redraws the live card for the last mouse position; called again as the ride goes on. */
 export function refreshChartHover(): void {
-  if (!root || mouseX === null) return;
-  const s = getState();
-  const svg = root.querySelector('svg');
-  if (!s || !svg) return hide();
-  const rect = svg.getBoundingClientRect();
-  const box = root.getBoundingClientRect();
-  const frac = (mouseX - rect.left) / rect.width;
-  if (frac < 0 || frac > 1) return hide();
-  const [start, end] = chartWindow(s.samples.length, s.workout);
-  const t = start + frac * (end - start);
-  const seg = segmentAt(s, t);
-  if (!seg) return hide();
-
-  const px = (sec: number) => rect.left - box.left + ((Math.max(start, Math.min(end, sec)) - start) / (end - start)) * rect.width;
-  const top = rect.top - box.top;
-  Object.assign(band.style, { left: `${px(seg.from)}px`, width: `${px(seg.to) - px(seg.from)}px`, top: `${top}px`, height: `${rect.height}px` });
-  Object.assign(cursor.style, { left: `${px(t)}px`, top: `${top}px`, height: `${rect.height}px` });
-  tip.replaceChildren(...seg.render());
-  band.hidden = cursor.hidden = tip.hidden = false;
-
-  // Right of the mouse, or left of it near the right edge; at the top of the chart.
-  const w = tip.offsetWidth;
-  let left = px(t) + 14;
-  if (left + w > rect.right - box.left) left = px(t) - 14 - w;
-  tip.style.left = `${Math.max(0, left)}px`;
-  tip.style.top = `${top + 8}px`;
+  live?.();
 }
 
 interface Segment {
@@ -89,7 +94,7 @@ interface Segment {
   render: () => Node[];
 }
 
-function segmentAt(s: HoverState, t: number): Segment | null {
+function segmentAt(s: HoverState, t: number, barSeconds: number): Segment | null {
   const done = s.samples.length;
   const w = s.workout;
   if (w && t < totalSeconds(w)) {
@@ -106,7 +111,7 @@ function segmentAt(s: HoverState, t: number): Segment | null {
       to,
       render: () => {
         const head = header(stepPill(w, step, s.settings), title, formatDuration(step.seconds),
-          from >= done ? `in ${formatDuration(from - done)}` : to > done ? 'now' : '');
+          from >= done ? (s.whole ? 'skipped' : `in ${formatDuration(from - done)}`) : to > done && !s.whole ? 'now' : '');
         const watts = step.free ? 'all out' : a === b ? `${Math.round(a)} W` : `${Math.round(a)}→${Math.round(b)} W`;
         const pct = step.free ? '' : a === b ? ` · ${Math.round((a / s.settings.ftp) * 100)}%` : '';
         const cad = step.cadence ? (step.cadence[0] === step.cadence[1] ? `${step.cadence[0]}` : `${step.cadence[0]}–${step.cadence[1]}`) : '';
@@ -132,11 +137,22 @@ function segmentAt(s: HoverState, t: number): Segment | null {
     const from = cuts[i];
     const to = cuts[i + 1];
     if (t < from || t >= to) continue;
+    // A past ride with no plan and no laps (rides saved before plans were kept): bar by bar.
+    if (s.whole && cuts.length === 2) {
+      const step = Math.max(10, Math.round(barSeconds));
+      const a = Math.floor(t / step) * step;
+      const b = Math.min(done, a + step);
+      return {
+        from: a,
+        to: b,
+        render: () => [header(null, `${formatDuration(a)}–${formatDuration(b)}`, '', ''), ...actual(s, stats(s.samples.slice(a, b)), null, '', null)],
+      };
+    }
     const label = cuts.length > 2 ? `Lap ${i + 1}` : 'Free ride';
     return {
       from,
       to,
-      render: () => [header(null, label, formatDuration(to - from), to === done ? 'now' : ''), ...actual(s, stats(s.samples.slice(from, to)), null, '', null)],
+      render: () => [header(null, label, formatDuration(to - from), to === done && !s.whole ? 'now' : ''), ...actual(s, stats(s.samples.slice(from, to)), null, '', null)],
     };
   }
   return null;

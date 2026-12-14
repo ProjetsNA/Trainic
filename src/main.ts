@@ -15,7 +15,7 @@ import { LIBRARY } from './library';
 import { onPhonePause, sendBeep, sendScreen, sharingWasOn, startSharing, type BlockProgress, type NextStep, type ScreenState } from './remote';
 import { renderProgress } from './progress';
 import { renderBattery, watchBattery } from './battery';
-import { attachChartHover, refreshChartHover } from './hover';
+import { attachChartHover, attachLiveChartHover, refreshChartHover, type HoverState } from './hover';
 import QRCode from 'qrcode';
 import { curvesFromLink, readWorkoutFile, workoutFromLink } from './import';
 import { fetchToday, hasExtension, onRefreshRequest, uploadToNolio } from './nolio';
@@ -113,6 +113,11 @@ async function renderHistory(): Promise<void> {
     const what = document.createElement('span');
     what.className = 'what';
     what.textContent = `${d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} · ${r.title ?? 'Ride'}`;
+    li.classList.add('openable');
+    li.title = 'Open this ride';
+    li.onclick = (e) => {
+      if (!(e.target as HTMLElement).closest('button')) openRide(r);
+    };
     const nums = document.createElement('span');
     nums.className = 'nums';
     const face = r.debrief?.feel != null ? ['😫', '🙁', '😐', '🙂', '😄'][Math.round(r.debrief.feel / 25)] : '';
@@ -155,6 +160,52 @@ async function renderHistory(): Promise<void> {
     li.append(what, nums, ...(hasExtension() ? [nolio] : []), dl, del);
     return li;
   }));
+}
+
+// ---------- One past ride (from History) ----------
+
+const rdHover: { state: HoverState | null } = { state: null };
+const rdRefresh = attachChartHover($('rd-chart'), () => rdHover.state);
+$('rd-close').onclick = () => $<HTMLDialogElement>('ride-dialog').close();
+
+async function openRide(r: SavedRide): Promise<void> {
+  const { readFit } = await import('./fitread');
+  const read = readFit(r.fit);
+  // Open first: the power curve measures itself to place its labels.
+  const dlg = $<HTMLDialogElement>('ride-dialog');
+  dlg.className = `ride-dialog v-${(new URLSearchParams(location.search).get('rd') ?? 'a').toLowerCase()}`;
+  if (!dlg.open) dlg.showModal();
+  // Numbers as they were on the day: the FTP the ride was saved with.
+  const at = { ...settings, ftp: read.ftp ?? settings.ftp };
+  const s = computeStats(read.samples, at);
+  const d = new Date(r.id);
+  $('rd-title').textContent = r.title ?? 'Ride';
+  $('rd-when').textContent = d.toLocaleString(undefined, { weekday: 'long', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const face = r.debrief?.feel != null ? ['😫', '🙁', '😐', '🙂', '😄'][Math.round(r.debrief.feel / 25)] : '';
+  $('rd-debrief').textContent = [face, r.debrief?.rpe ? `RPE ${r.debrief.rpe}` : ''].filter(Boolean).join(' ');
+  $('rd-note').hidden = !r.debrief?.note;
+  $('rd-note').textContent = r.debrief?.note ? `“${r.debrief.note}”` : '';
+  const cells: [string, string][] = [
+    ['Time', formatDuration(s.seconds)],
+    ['Distance', `${s.distanceKm.toFixed(1)} km`],
+    ['TSS', n(s.tss)],
+    ['Work', `${n(s.kj)} kJ`],
+    ['Avg power', `${n(s.avgPower)} W`],
+    ['Norm. power', `${n(s.np)} W`],
+    ['Max power', `${n(s.maxPower)} W`],
+    ['Avg cadence', `${n(s.avgCadence)} rpm`],
+    ['Avg HR', `${n(s.avgHr)} bpm`],
+    ['Max HR', `${n(s.maxHr)} bpm`],
+  ];
+  $('rd-grid').replaceChildren(...cells.map(([label, value]) => cell(label, value)));
+  // The curve against your bests as they are now (PR marks are left to the live menu).
+  const ride = powerCurve(read.samples);
+  $('rd-curve').replaceChildren(renderPowerCurve(ride, mergeCurves(loadBestCurve(), ride), mergeCurves(loadYearCurve(), ride)));
+  $('rd-records').textContent = '';
+  const plan = r.plan ?? null;
+  $('rd-plot').replaceChildren(renderChart(read.samples, at, plan, true));
+  rdHover.state = { samples: read.samples, workout: plan, laps: read.laps, settings: at, whole: true };
+  rdRefresh();
 }
 
 function showBanner(text: string, actions: [string, () => void][] = []): void {
@@ -1153,7 +1204,7 @@ async function finishRide(data: RideData, plan: Workout | null = null, debrief?:
   const curve = powerCurve(data.samples);
   saveBestCurve(curve);
   addCurveHistory([{ date: new Date().toISOString().slice(0, 10), curve }]);
-  const ride = { id: start.toISOString(), name, title: plan?.name ?? (data.samples.length ? 'Free ride' : 'Ride'), fit, seconds: stats.seconds, avgPower: stats.avgPower, uploaded: false, debrief };
+  const ride = { id: start.toISOString(), name, title: plan?.name ?? (data.samples.length ? 'Free ride' : 'Ride'), fit, seconds: stats.seconds, avgPower: stats.avgPower, uploaded: false, debrief, ...(plan ? { plan: JSON.parse(JSON.stringify(plan)) as Workout } : {}) };
   await saveRide(ride).catch((err) => console.warn('Could not keep the ride in the browser', err));
   clearDraft();
   renderHistory();
@@ -1235,7 +1286,7 @@ else if (!ble.bluetoothAvailable()) $('bt-warning').hidden = false;
 else ble.reconnectRemembered();
 showHome();
 syncFromNolio();
-attachChartHover($('live-chart'), () =>
+attachLiveChartHover($('live-chart'), () =>
   recorder ? { samples: recorder.data.samples, workout, laps: recorder.data.laps ?? [], settings } : null);
 
 // A new workout link opened in this same tab: reload to pick it up (never mid-ride).
