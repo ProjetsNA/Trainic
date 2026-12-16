@@ -1398,7 +1398,19 @@ function endRide(): void {
   showHome();
 }
 
+// True from Quit until the ride is stored in the browser, so leaving the page asks first.
+let savingRide = false;
+
 async function finishRide(data: RideData, plan: Workout | null = null, debrief?: Debrief): Promise<void> {
+  savingRide = true;
+  try {
+    await storeRide(data, plan, debrief);
+  } finally {
+    savingRide = false;
+  }
+}
+
+async function storeRide(data: RideData, plan: Workout | null, debrief?: Debrief): Promise<void> {
   if (data.samples.length < 5) {
     clearDraft();
     showBanner('That ride was too short to save.');
@@ -1501,6 +1513,14 @@ attachLiveChartHover($('live-chart'), () =>
 // A new workout link opened in this same tab: reload to pick it up (never mid-ride).
 window.addEventListener('hashchange', () => {
   if (!recorder && /(^#|&)(w|pb|py|today|ftp|maxhr|hrz)=/.test(location.hash)) location.reload();
+});
+
+// Closing, reloading or leaving the page during a ride (riding, paused, or on the Quit
+// screen before Save) or while it is being saved: the browser asks first.
+window.addEventListener('beforeunload', (e) => {
+  if (!recorder && !savingRide) return;
+  e.preventDefault();
+  e.returnValue = ''; // older Chrome needs this to show the prompt
 });
 
 // Offline: a service worker keeps the app on this computer (production only, not in `npm run dev`).
