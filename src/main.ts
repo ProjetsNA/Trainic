@@ -1395,7 +1395,7 @@ const startMini = () =>
     const text = btn.textContent;
     const title = btn.title;
     btn.textContent = 'Mini closed by Chrome';
-    btn.title = 'Chrome shut the Mini window as soon as it opened. A Chrome extension can do this (ad blockers are known to): try with extensions paused.';
+    btn.title = 'Chrome shut the Mini window as soon as it opened. Chrome keeps one picture-in-picture window at a time: a video playing in picture-in-picture (YouTube, for example) takes its place. Close that one, then click Mini. Some extensions (ad blockers) can also close it.';
     setTimeout(() => {
       btn.textContent = text;
       btn.title = title;
