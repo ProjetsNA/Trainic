@@ -801,7 +801,10 @@ function easyHere(seconds: number): boolean {
 }
 
 function endAutoCal(): void {
-  if (autoCal?.phase === 'run') cancelCalibration();
+  if (autoCal?.phase === 'run') {
+    cancelCalibration();
+    recorder?.resume(); // the clock restarts on the next pedal stroke
+  }
   autoCal = null;
   autoCalDone = true;
 }
@@ -819,6 +822,8 @@ function tickAutoCal(seconds: number): void {
     if (seconds > autoCalStart + CAL_WINDOW || (seconds >= autoCalStart - CAL_LEAD && !easyHere(seconds) && workout)) return endAutoCal();
     if (cadence < 5) {
       autoCal = { phase: 'run', step: null };
+      // The clock (and the workout) holds for the whole spin-down: it's mostly coasting.
+      recorder.pause();
       calibrate((step) => {
         if (autoCal?.phase !== 'run') return;
         if (step.step === 'speedup' || step.step === 'coast') autoCal.step = step;
@@ -826,6 +831,7 @@ function tickAutoCal(seconds: number): void {
           const text = step.step === 'done' ? 'Calibrated ✓' : step.step === 'unsupported' ? 'Your trainer calibrates itself' : step.step === 'nocontrol' ? 'Trainer not connected' : 'Calibration failed';
           autoCal = { phase: 'end', text, until: performance.now() + 4000 };
           autoCalDone = true;
+          recorder?.resume(); // back to riding: the clock restarts on the next pedal stroke
         }
       });
     }
@@ -1033,7 +1039,7 @@ function renderRide(): void {
 
   tickAutoCal(seconds);
   renderAutoCal(seconds);
-  // While calibrating, coasting stops the clock but the pause sign stays hidden.
+  // While calibrating the clock holds, but the pause sign stays hidden.
   const paused = (recorder.state === 'paused' || recorder.state === 'autopaused') && !autoCal;
   $('pause-sign').hidden = !paused;
   $('dash').classList.toggle('paused', paused);
@@ -1304,7 +1310,11 @@ function showShortPrompt(show: boolean, rerender = true): void {
 
 function togglePause(): void {
   if (!recorder) return;
-  if (autoCal) endAutoCal();
+  if (autoCal) {
+    const running = autoCal.phase === 'run';
+    endAutoCal();
+    if (running) return; // a tap during the spin-down just stops it (and lifts its pause)
+  }
   if (recorder.state === 'paused') recorder.resume();
   else recorder.pause();
 }
