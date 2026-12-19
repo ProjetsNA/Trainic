@@ -65,7 +65,11 @@ function deviceChip(kind: ble.Kind): HTMLElement {
 }
 
 ble.onStatus(renderDevices);
-onControlChange(renderDevices);
+onControlChange(() => {
+  renderDevices();
+  // Control (re)gained mid-ride: ease into the target over 5 s, never all at once.
+  if (canControl()) spinningSince = null;
+});
 
 // ---------- Battery ----------
 // Top right of the ride screen, where the browser can tell (Chrome on a Mac or PC).
