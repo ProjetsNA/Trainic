@@ -47,6 +47,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .chip.connecting::before { background: #eab308; }
 .chip.on { color: var(--text); }
 .chip.on::before { background: #22c55e; }
+.chip.on.nocontrol::before { background: #f59e0b; }
 .devices { display: flex; gap: 8px; flex-wrap: wrap; }
 
 /* ---------- Home ---------- */

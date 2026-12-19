@@ -166,7 +166,8 @@ async function onDisconnect(kind: Kind, device: BluetoothDevice): Promise<void> 
 async function subscribeTrainer(server: BluetoothRemoteGATTServer): Promise<void> {
   try {
     await subscribe(server, FTMS, INDOOR_BIKE_DATA, parseIndoorBikeData);
-    await attachControl(server);
+    // Not awaited: control keeps retrying in the background while the trainer is connected.
+    void attachControl(server);
   } catch {
     await subscribe(server, CYCLING_POWER, CP_MEASUREMENT, parseCyclingPower);
   }

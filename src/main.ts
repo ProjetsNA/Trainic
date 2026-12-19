@@ -20,7 +20,7 @@ import { attachChartHover, attachLiveChartHover, refreshChartHover, type HoverSt
 import QRCode from 'qrcode';
 import { curvesFromLink, readWorkoutFile, workoutFromLink } from './import';
 import { extensionReadsDays, fetchDays, fetchToday, hasExtension, onRefreshRequest, uploadToNolio } from './nolio';
-import { calibrate, canControl, cancelCalibration, type CalStep, lastAnswer, onAnswer, releaseControl, resistanceMode, setResistance, setTargetPower } from './control';
+import { calibrate, canControl, cancelCalibration, type CalStep, controlMissing, lastAnswer, onAnswer, onControlChange, releaseControl, resistanceMode, setResistance, setTargetPower } from './control';
 import { DEMO_WORKOUT, applyIntensity, formatStepDuration, stepPill, backStep, blocks, scaleStep, isUnstructured, stepColor, plannedFtpSeries, skipStep, stepAt, stepWatts, targetAt, targetRange, RANGE_HALF_FTP, cadenceRange, renderBlockList, totalSeconds, type Workout } from './workout';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -51,8 +51,11 @@ function deviceChip(kind: ble.Kind): HTMLElement {
   chip.className = `chip ${st}`;
   const name = simEnabled() ? 'Simulated' : ble.deviceName(kind);
   const known = ble.rememberedName(kind);
-  chip.textContent = st === 'on' ? `${label}: ${name}` : st === 'connecting' ? `${label}: connecting…` : known ? `Connect ${known}` : `Connect ${label.toLowerCase()}`;
-  chip.title = st === 'on' ? 'Click to pick another device' : known ? 'Shift-click to pick another device' : '';
+  // Connected but not steerable (another app holds it, or the trainer said no): say so.
+  const noControl = kind === 'trainer' && st === 'on' && !simEnabled() && controlMissing();
+  if (noControl) chip.classList.add('nocontrol');
+  chip.textContent = noControl ? `${label}: ${name} · no control` : st === 'on' ? `${label}: ${name}` : st === 'connecting' ? `${label}: connecting…` : known ? `Connect ${known}` : `Connect ${label.toLowerCase()}`;
+  chip.title = noControl ? 'Trainic can’t set ERG or resistance. Close any other app connected to the trainer; Trainic keeps asking. Click to reconnect.' : st === 'on' ? 'Click to pick another device' : known ? 'Shift-click to pick another device' : '';
   chip.onclick = (e) => {
     if (simEnabled() || !ble.bluetoothAvailable()) return;
     // Connected: pick another device. Not connected: straight to the one paired before.
@@ -62,6 +65,7 @@ function deviceChip(kind: ble.Kind): HTMLElement {
 }
 
 ble.onStatus(renderDevices);
+onControlChange(renderDevices);
 
 // ---------- Battery ----------
 // Top right of the ride screen, where the browser can tell (Chrome on a Mac or PC).
