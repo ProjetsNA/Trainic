@@ -1384,7 +1384,19 @@ function toggleFullscreen(): void {
 }
 $('fullscreen').onclick = toggleFullscreen;
 
-const startMini = () => openMini(togglePause).catch((err) => alert(`The mini window needs Chrome 116 or later. (${err.message})`));
+const startMini = () =>
+  openMini(togglePause, () => {
+    // No alert mid-ride (it would freeze the page): the button says it for a few seconds.
+    const btn = $('mini');
+    const text = btn.textContent;
+    const title = btn.title;
+    btn.textContent = 'Mini closed by Chrome';
+    btn.title = 'Chrome shut the Mini window as soon as it opened. A Chrome extension can do this (ad blockers are known to): try with extensions paused.';
+    setTimeout(() => {
+      btn.textContent = text;
+      btn.title = title;
+    }, 8000);
+  }).catch((err) => alert(`The mini window needs Chrome 116 or later. (${err.message})`));
 $('mini').onclick = startMini;
 
 function endRide(): void {
