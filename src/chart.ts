@@ -37,6 +37,9 @@ export function chartWindow(t: number, workout: Workout | null): [number, number
       const start = Math.min(shiftedStart(t), total - WINDOW_S);
       return [start, start + WINDOW_S];
     }
+    // Riding on past the plan: the next whole hour (a 30 min workout goes on in a 1 h
+    // view, which widens to 2 h only past 1:00:00), up to 3 h, then the 3 h view shifts.
+    if (t <= WINDOW_S) return [0, Math.ceil(t / 3600) * 3600];
   }
   const start = shiftedStart(t);
   return [start, start + WINDOW_S];
