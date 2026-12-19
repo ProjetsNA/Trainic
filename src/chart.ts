@@ -38,6 +38,10 @@ export function chartWindow(t: number, workout: Workout | null): [number, number
       return [start, start + WINDOW_S];
     }
   }
+  // Free ride, or riding on past the plan: the view grows by 30 min each time the ride
+  // reaches its end (0:30, then 1:00 at 30:01, 1:30 at 1:00:01…), up to 3 h; then the
+  // 3 h view shifts on by 30 min.
+  if (t <= WINDOW_S) return [0, Math.max(1, Math.ceil(t / SHIFT_S)) * SHIFT_S];
   const start = shiftedStart(t);
   return [start, start + WINDOW_S];
 }

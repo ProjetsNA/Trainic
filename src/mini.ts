@@ -15,7 +15,12 @@ let win: Window | null = null;
 let update: ((d: ScreenState) => void) | null = null;
 let last: ScreenState | null = null;
 
-export async function openMini(onTap: () => void): Promise<void> {
+let closingOurselves = false;
+let onQuickClose: (() => void) | null = null;
+
+/** `quickClose` runs if Chrome shuts the window again right after opening it. */
+export async function openMini(onTap: () => void, quickClose?: () => void): Promise<void> {
+  onQuickClose = quickClose ?? null;
   const api = (window as unknown as { documentPictureInPicture?: DocumentPictureInPicture }).documentPictureInPicture;
   if (!api) throw new Error('not supported');
   if (win) return;
@@ -37,14 +42,22 @@ export async function openMini(onTap: () => void): Promise<void> {
   update = mountScreen(root, false);
   if (last) update(last);
   root.addEventListener('click', onTap);
+  const openedAt = performance.now();
+  const mine = win;
   win.addEventListener('pagehide', () => {
+    if (win !== mine) return;
     win = null;
     update = null;
+    // Closed by something other than the person within a second: say so, rather than
+    // leave a window that flashes and vanishes. (Some extensions close these windows.)
+    if (!closingOurselves && performance.now() - openedAt < 1000) onQuickClose?.();
   });
 }
 
 export function closeMini(): void {
+  closingOurselves = true;
   win?.close();
+  closingOurselves = false;
   win = null;
   update = null;
 }

@@ -20,7 +20,7 @@ import { attachChartHover, attachLiveChartHover, refreshChartHover, type HoverSt
 import QRCode from 'qrcode';
 import { curvesFromLink, readWorkoutFile, workoutFromLink } from './import';
 import { extensionReadsDays, fetchDays, fetchToday, hasExtension, onRefreshRequest, uploadToNolio } from './nolio';
-import { calibrate, canControl, cancelCalibration, type CalStep, lastAnswer, onAnswer, releaseControl, resistanceMode, setResistance, setTargetPower } from './control';
+import { calibrate, canControl, cancelCalibration, type CalStep, controlMissing, lastAnswer, onAnswer, onControlChange, releaseControl, resistanceMode, setResistance, setTargetPower } from './control';
 import { DEMO_WORKOUT, applyIntensity, formatStepDuration, stepPill, backStep, blocks, scaleStep, isUnstructured, stepColor, plannedFtpSeries, skipStep, stepAt, stepWatts, targetAt, targetRange, RANGE_HALF_FTP, cadenceRange, renderBlockList, totalSeconds, type Workout } from './workout';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -51,8 +51,11 @@ function deviceChip(kind: ble.Kind): HTMLElement {
   chip.className = `chip ${st}`;
   const name = simEnabled() ? 'Simulated' : ble.deviceName(kind);
   const known = ble.rememberedName(kind);
-  chip.textContent = st === 'on' ? `${label}: ${name}` : st === 'connecting' ? `${label}: connecting…` : known ? `Connect ${known}` : `Connect ${label.toLowerCase()}`;
-  chip.title = st === 'on' ? 'Click to pick another device' : known ? 'Shift-click to pick another device' : '';
+  // Connected but not steerable (another app holds it, or the trainer said no): say so.
+  const noControl = kind === 'trainer' && st === 'on' && !simEnabled() && controlMissing();
+  if (noControl) chip.classList.add('nocontrol');
+  chip.textContent = noControl ? `${label}: ${name} · no control` : st === 'on' ? `${label}: ${name}` : st === 'connecting' ? `${label}: connecting…` : known ? `Connect ${known}` : `Connect ${label.toLowerCase()}`;
+  chip.title = noControl ? 'Trainic can’t set ERG or resistance. Close any other app connected to the trainer; Trainic keeps asking. Click to reconnect.' : st === 'on' ? 'Click to pick another device' : known ? 'Shift-click to pick another device' : '';
   chip.onclick = (e) => {
     if (simEnabled() || !ble.bluetoothAvailable()) return;
     // Connected: pick another device. Not connected: straight to the one paired before.
@@ -62,6 +65,11 @@ function deviceChip(kind: ble.Kind): HTMLElement {
 }
 
 ble.onStatus(renderDevices);
+onControlChange(() => {
+  renderDevices();
+  // Control (re)gained mid-ride: ease into the target over 5 s, never all at once.
+  if (canControl()) spinningSince = null;
+});
 
 // ---------- Battery ----------
 // Top right of the ride screen, where the browser can tell (Chrome on a Mac or PC).
@@ -793,7 +801,10 @@ function easyHere(seconds: number): boolean {
 }
 
 function endAutoCal(): void {
-  if (autoCal?.phase === 'run') cancelCalibration();
+  if (autoCal?.phase === 'run') {
+    cancelCalibration();
+    recorder?.resume(); // the clock restarts on the next pedal stroke
+  }
   autoCal = null;
   autoCalDone = true;
 }
@@ -811,6 +822,8 @@ function tickAutoCal(seconds: number): void {
     if (seconds > autoCalStart + CAL_WINDOW || (seconds >= autoCalStart - CAL_LEAD && !easyHere(seconds) && workout)) return endAutoCal();
     if (cadence < 5) {
       autoCal = { phase: 'run', step: null };
+      // The clock (and the workout) holds for the whole spin-down: it's mostly coasting.
+      recorder.pause();
       calibrate((step) => {
         if (autoCal?.phase !== 'run') return;
         if (step.step === 'speedup' || step.step === 'coast') autoCal.step = step;
@@ -818,6 +831,7 @@ function tickAutoCal(seconds: number): void {
           const text = step.step === 'done' ? 'Calibrated ✓' : step.step === 'unsupported' ? 'Your trainer calibrates itself' : step.step === 'nocontrol' ? 'Trainer not connected' : 'Calibration failed';
           autoCal = { phase: 'end', text, until: performance.now() + 4000 };
           autoCalDone = true;
+          recorder?.resume(); // back to riding: the clock restarts on the next pedal stroke
         }
       });
     }
@@ -1025,7 +1039,7 @@ function renderRide(): void {
 
   tickAutoCal(seconds);
   renderAutoCal(seconds);
-  // While calibrating, coasting stops the clock but the pause sign stays hidden.
+  // While calibrating the clock holds, but the pause sign stays hidden.
   const paused = (recorder.state === 'paused' || recorder.state === 'autopaused') && !autoCal;
   $('pause-sign').hidden = !paused;
   $('dash').classList.toggle('paused', paused);
@@ -1296,7 +1310,11 @@ function showShortPrompt(show: boolean, rerender = true): void {
 
 function togglePause(): void {
   if (!recorder) return;
-  if (autoCal) endAutoCal();
+  if (autoCal) {
+    const running = autoCal.phase === 'run';
+    endAutoCal();
+    if (running) return; // a tap during the spin-down just stops it (and lifts its pause)
+  }
   if (recorder.state === 'paused') recorder.resume();
   else recorder.pause();
 }
@@ -1380,7 +1398,19 @@ function toggleFullscreen(): void {
 }
 $('fullscreen').onclick = toggleFullscreen;
 
-const startMini = () => openMini(togglePause).catch((err) => alert(`The mini window needs Chrome 116 or later. (${err.message})`));
+const startMini = () =>
+  openMini(togglePause, () => {
+    // No alert mid-ride (it would freeze the page): the button says it for a few seconds.
+    const btn = $('mini');
+    const text = btn.textContent;
+    const title = btn.title;
+    btn.textContent = 'Mini closed by Chrome';
+    btn.title = 'Chrome shut the Mini window as soon as it opened. Chrome keeps one picture-in-picture window at a time: a video playing in picture-in-picture (YouTube, for example) takes its place. Close that one, then click Mini. Some extensions (ad blockers) can also close it.';
+    setTimeout(() => {
+      btn.textContent = text;
+      btn.title = title;
+    }, 8000);
+  }).catch((err) => alert(`The mini window needs Chrome 116 or later. (${err.message})`));
 $('mini').onclick = startMini;
 
 function endRide(): void {

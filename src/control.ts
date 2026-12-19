@@ -39,18 +39,59 @@ export function useSimulatedTrainer(): void {
   simulated = true;
 }
 
-export const canControl = (): boolean => simulated || cp !== null;
+export const canControl = (): boolean => simulated || (cp !== null && granted);
 
-/** Called once the trainer is connected. Takes control; harmless if the trainer refuses. */
+// Bumped on each new connection or disconnect, so an older retry loop stops.
+let attachGen = 0;
+const controlListeners = new Set<() => void>();
+/** Told when Trainic gains or loses control of the trainer (for the trainer chip). */
+export const onControlChange = (fn: () => void): void => void controlListeners.add(fn);
+const setCp = (ch: BluetoothRemoteGATTCharacteristic | null): void => {
+  if (cp === ch) return;
+  cp = ch;
+  granted = true;
+  controlListeners.forEach((fn) => fn());
+};
+
+/**
+ * Called once the trainer is connected. Takes control; harmless if the trainer refuses.
+ * A refusal or a Bluetooth hiccup is retried every few seconds for as long as the trainer
+ * stays connected (another app holding the trainer, a busy connection right after pairing).
+ */
 export async function attachControl(server: BluetoothRemoteGATTServer): Promise<void> {
+  const gen = ++attachGen;
+  for (let i = 0; gen === attachGen && server.connected; i++) {
+    if (await tryAttach(server)) return;
+    if (i === 0 && !(await hasFtms(server))) return; // Cycling Power-only trainer: recording works, no control
+    await new Promise((r) => setTimeout(r, i < 12 ? 5000 : 15000));
+  }
+}
+
+async function hasFtms(server: BluetoothRemoteGATTServer): Promise<boolean> {
+  try {
+    await (await server.getPrimaryService(FTMS)).getCharacteristic(CONTROL_POINT);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const listening = new WeakSet<BluetoothRemoteGATTCharacteristic>();
+async function tryAttach(server: BluetoothRemoteGATTServer): Promise<boolean> {
   try {
     const svc = await server.getPrimaryService(FTMS);
     const ch = await svc.getCharacteristic(CONTROL_POINT);
+    if (!listening.has(ch)) {
+      ch.addEventListener('characteristicvaluechanged', () => ch.value && onControlAnswer(ch.value));
+      listening.add(ch);
+    }
     await ch.startNotifications(); // FTMS answers every command on this characteristic
-    ch.addEventListener('characteristicvaluechanged', () => ch.value && onControlAnswer(ch.value));
     try {
       const st = await svc.getCharacteristic(MACHINE_STATUS);
-      st.addEventListener('characteristicvaluechanged', () => st.value && onMachineStatus(st.value));
+      if (!listening.has(st)) {
+        st.addEventListener('characteristicvaluechanged', () => st.value && onMachineStatus(st.value));
+        listening.add(st);
+      }
       await st.startNotifications();
     } catch {
       /* optional: calibration then relies on the control point answers only */
@@ -58,11 +99,13 @@ export async function attachControl(server: BluetoothRemoteGATTServer): Promise<
     await readCapabilities(svc);
     await ch.writeValueWithResponse(new Uint8Array([0x00])); // request control
     await ch.writeValueWithResponse(new Uint8Array([0x07])); // start or resume
-    cp = ch;
+    setCp(ch);
     sent = null; // after a reconnect, send the current wish again
     flush();
+    return true;
   } catch {
-    cp = null; // Cycling Power-only trainers: recording works, no control
+    setCp(null);
+    return false;
   }
 }
 
@@ -85,8 +128,34 @@ async function readCapabilities(svc: BluetoothRemoteGATTService): Promise<void> 
   }
 }
 
+// The trainer said yes to "request control" (or hasn't said no). False while it refuses.
+let granted = true;
+let askTimer: ReturnType<typeof setTimeout> | undefined;
+function setGranted(g: boolean): void {
+  if (granted === g) return;
+  granted = g;
+  controlListeners.forEach((fn) => fn());
+}
+function askAgainSoon(): void {
+  if (askTimer || !cp) return;
+  askTimer = setTimeout(() => {
+    askTimer = undefined;
+    cp
+      ?.writeValueWithResponse(new Uint8Array([0x00]))
+      .then(() => {
+        sent = null;
+        flush();
+      })
+      .catch(() => askAgainSoon());
+  }, 3000);
+}
+
+/** Connected trainer that Trainic can't steer (refused or failed). For the trainer chip. */
+export const controlMissing = (): boolean => !simulated && (!cp || !granted);
+
 export function detachControl(): void {
-  cp = null;
+  attachGen++;
+  setCp(null);
 }
 
 const same = (a: Wish | null, b: Wish | null): boolean => {
@@ -233,8 +302,11 @@ function onControlAnswer(v: DataView): void {
       sent = null;
       flush();
     }
-    // Control lost (another app took it, or the trainer reset): ask again.
-    if (code === 0x05 && cp) cp.writeValueWithResponse(new Uint8Array([0x00])).then(() => { sent = null; flush(); }).catch(() => undefined);
+    if (op === 0x00) setGranted(code === 0x01);
+    // Control refused or lost (another app holds it, or the trainer reset): ask again,
+    // a few seconds apart so a trainer that keeps saying no isn't flooded.
+    else if (code === 0x05) setGranted(false);
+    if (!granted) askAgainSoon();
     return;
   }
   if (!calibrating || v.byteLength < 3 || v.getUint8(0) !== 0x80 || v.getUint8(1) !== 0x13) return;
