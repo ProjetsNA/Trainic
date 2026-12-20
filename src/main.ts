@@ -20,7 +20,7 @@ import { attachChartHover, attachLiveChartHover, refreshChartHover, type HoverSt
 import QRCode from 'qrcode';
 import { curvesFromLink, readWorkoutFile, workoutFromLink } from './import';
 import { extensionReadsDays, fetchDays, fetchToday, hasExtension, onRefreshRequest, uploadToNolio } from './nolio';
-import { calibrate, canControl, cancelCalibration, type CalStep, controlMissing, lastAnswer, onAnswer, onControlChange, releaseControl, resistanceMode, setResistance, setTargetPower } from './control';
+import { calibrate, canControl, cancelCalibration, type CalStep, controlMissing, lastAnswer, lastCalibration, onAnswer, onControlChange, releaseControl, resistanceMode, setResistance, setTargetPower } from './control';
 import { DEMO_WORKOUT, applyIntensity, formatStepDuration, stepPill, backStep, blocks, scaleStep, isUnstructured, stepColor, plannedFtpSeries, skipStep, stepAt, stepWatts, targetAt, targetRange, RANGE_HALF_FTP, cadenceRange, renderBlockList, totalSeconds, type Workout } from './workout';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -563,6 +563,10 @@ const openSettings = () => {
   $<HTMLInputElement>('hrgauge').checked = settings.hrGauge;
   $<HTMLInputElement>('rpmgauge').checked = settings.rpmGauge;
   $<HTMLInputElement>('autocal').checked = settings.autoCalibrate !== false;
+  $<HTMLInputElement>('autostart').checked = settings.autoStart !== false;
+  $('reconnect-note').textContent = ble.canAutoReconnect()
+    ? 'Trainer and strap reconnect by themselves when Trainic opens.'
+    : 'Chrome needs a click to connect the trainer and strap. To skip it, turn on chrome://flags/#enable-web-bluetooth-new-permissions-backend and restart Chrome.';
   $('resistance-value').textContent = String(settings.resistance);
   showTrainerMode();
   $('shortcut-list').replaceChildren(...SHORTCUTS.map(({ id, keys, what }) => {
@@ -645,6 +649,7 @@ $<HTMLDialogElement>('settings').addEventListener('close', () => {
     hrGauge: $<HTMLInputElement>('hrgauge').checked,
     rpmGauge: $<HTMLInputElement>('rpmgauge').checked,
     autoCalibrate: $<HTMLInputElement>('autocal').checked,
+    autoStart: $<HTMLInputElement>('autostart').checked,
     shortcutsOff: [...document.querySelectorAll<HTMLInputElement>('#shortcut-list input')]
       .filter((b) => !b.checked)
       .map((b) => b.dataset.shortcut as ShortcutId),
@@ -949,6 +954,8 @@ function startRide(plan: Workout | null, resumeFrom?: RideData): void {
   lastHr = null;
   primeAudio();
   hideBanner();
+  autoArmed = false;
+  stillSince = null;
   $('home').hidden = true;
   $('ride').hidden = false;
   recorder = new Recorder(renderRide, () => settings.weight, resumeFrom);
@@ -1035,6 +1042,7 @@ function renderRide(): void {
   $('hr-sub').textContent = has && st.avgHr !== null ? `${n(st.avgHr)} / ${n(st.maxHr)}` : '';
   $('cadence-sub').textContent = has && st.avgCadence !== null ? `${n(st.avgCadence)} / ${n(st.maxCadence)}` : '';
   $('hint').hidden = recorder.state !== 'waiting';
+  renderRideNotes(seconds);
   $('time-sub').textContent = has ? `${st.distanceKm.toFixed(1)} km · TSS ${n(st.tss)}` : '';
 
   tickAutoCal(seconds);
@@ -1528,6 +1536,93 @@ document.addEventListener('visibilitychange', () => {
 
 // Keep the numbers moving even between sensor updates.
 setInterval(() => recorder && renderRide(), 500);
+
+// ---------- Hands-free start ----------
+// On the home screen, pedalling for 3 s starts the ride: the workout the Workout of the
+// day tile shows, else a free ride. Right after a ride it waits for the pedals to stop
+// for 10 s first, so a cool-down on the home screen never starts a new ride.
+const AUTO_START_MS = 3000;
+const REARM_MS = 10_000;
+let autoArmed = true;
+let pedalSince: number | null = null;
+let stillSince: number | null = performance.now();
+
+function pedalling(): boolean {
+  return (getReading('cadence') ?? 0) > 0 || (getReading('power') ?? 0) > 0;
+}
+
+function autoStartPlan(): Workout | null {
+  return shownWorkout();
+}
+
+function canAutoStart(): boolean {
+  return settings.autoStart !== false && autoArmed && !recorder && !$('home').hidden && !loadDraft()
+    && !document.querySelector('dialog[open]') && (simEnabled() || ble.status('trainer') === 'on');
+}
+
+function tickHome(): void {
+  if (recorder || $('home').hidden) return;
+  const now = performance.now();
+  if (pedalling()) {
+    stillSince = null;
+    pedalSince ??= now;
+  } else {
+    pedalSince = null;
+    stillSince ??= now;
+    if (now - stillSince >= REARM_MS) autoArmed = true;
+  }
+  if (pedalSince !== null && canAutoStart() && now - pedalSince >= AUTO_START_MS) {
+    startRide(autoStartPlan());
+    return;
+  }
+  renderReady();
+}
+
+/** What could go wrong in this ride, said before it starts: no HR strap, calibration overdue. */
+function preRideNotes(): string[] {
+  if (simEnabled()) return [];
+  const notes: string[] = [];
+  if (ble.status('hr') !== 'on' && getReading('hr') === null) {
+    const known = ble.rememberedName('hr');
+    notes.push(ble.status('hr') === 'connecting' ? 'Heart rate strap connecting…' : known ? `${known} not found. Wet the strap and put it on.` : 'No heart rate strap connected.');
+  }
+  const cal = lastCalibration();
+  if (cal !== 'self') {
+    const days = cal === null ? null : Math.floor((Date.now() - cal) / 86_400_000);
+    if (days === null || days >= CAL_DUE_DAYS) {
+      const when = days === null ? 'Not calibrated yet' : `Last calibration ${days} days ago`;
+      notes.push(settings.autoCalibrate !== false ? `${when}: Trainic will offer it at 10 min.` : `${when}.`);
+    }
+  }
+  return notes;
+}
+const CAL_DUE_DAYS = 14;
+
+function renderReady(): void {
+  let start = '';
+  if (settings.autoStart !== false && (simEnabled() || ble.status('trainer') === 'on')) {
+    start = autoArmed ? `Pedal to start · ${autoStartPlan()?.name ?? 'Free ride'}` : 'Stop pedalling for a moment to start another ride';
+  }
+  const notes = preRideNotes();
+  $('ready-start').textContent = start;
+  $('ready-start').hidden = !start;
+  $('ready-notes').replaceChildren(...notes.map((t) => {
+    const el = document.createElement('span');
+    el.textContent = t;
+    return el;
+  }));
+  $('ready').hidden = !start && !notes.length;
+}
+
+// On the ride screen: the same notes again for the first 30 s, then gone.
+// Read live, so a strap that connects meanwhile drops off the list.
+function renderRideNotes(seconds: number): void {
+  const notes = seconds < 30 ? preRideNotes() : [];
+  $('ride-notes').hidden = !notes.length;
+  if (notes.length) $('ride-notes').textContent = notes.map((t) => `⚠ ${t}`).join('\n');
+}
+
+setInterval(tickHome, 250);
 
 // ---------- Start ----------
 

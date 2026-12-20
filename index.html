@@ -18,6 +18,7 @@
         <button type="button" class="ghost info-btn" id="open-guide" title="How to use Trainic" aria-label="How to use Trainic">ⓘ</button>
       </header>
       <div class="devices" data-devices></div>
+      <div id="ready" class="ready" hidden><span id="ready-start"></span><span id="ready-notes" class="ready-notes"></span></div>
       <p id="bt-warning" class="warning" hidden>Bluetooth isn't available here. Use Chrome on your Mac.</p>
       <div id="banner" class="banner" hidden></div>
       <div class="tiles">
@@ -53,6 +54,7 @@
           <div class="time" id="time">0:00</div>
           <p id="hint" class="hint">Start pedaling to begin</p>
           <p id="time-sub" class="hint"></p>
+          <p id="ride-notes" class="hint ride-notes" hidden></p>
         </div>
         <div class="head-right">
           <div class="ride-menu">
@@ -180,6 +182,7 @@
           <li><span class="guide-num">7</span><span><b>Heart rate</b> bpm now. Below: average / max.</span></li>
           <li><span class="guide-num">8</span><span><b>Cadence</b> rpm now. Below: average / max. Turns into a gauge when a block has a cadence target.</span></li>
           <li><span class="guide-num">9</span><span><b>Chart</b> Power, heart rate and cadence so far, with the whole plan behind. Hover for values.</span></li>
+          <li class="guide-extra"><span><b>Start</b> On the home screen, pedal for 3 s: the Workout of the day starts, or a free ride when nothing is planned. Trainer and strap reconnect by themselves when the page opens (Chrome flag needed, see Settings). A missing strap or a calibration over 14 days old is flagged before you start.</span></li>
           <li class="guide-extra"><span><b>Pause</b> Space, a tap on the phone, or 10 s without pedalling; pedal again to restart the clock. <b>Laps</b> L in free ride. Shortcuts can be turned off in Settings.</span></li>
         </ol>
       </div>
@@ -216,6 +219,8 @@
             <small class="muted">0 is the lightest, 100 the heaviest. Changes the trainer as you slide.</small>
             <small class="muted" id="trainer-mode"></small>
           </label>
+          <label class="check"><input id="autostart" type="checkbox" /> Start the ride when I pedal (from the home screen)</label>
+          <small class="muted" id="reconnect-note"></small>
           <label class="check"><input id="autocal" type="checkbox" /> Offer a calibration at 10 min (stop pedalling to accept)</label>
           <div class="calibrate">
             <button type="button" id="calibrate" class="ghost">Calibrate (spin-down)</button>

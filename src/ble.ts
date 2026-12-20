@@ -66,7 +66,7 @@ export const canAutoReconnect = (): boolean => bluetoothAvailable() && typeof na
 
 /**
  * Reconnect devices paired before, with no click, where Chrome allows it. Safe to call
- * on load. Keeps trying for a few minutes, so a trainer or strap that wakes up later
+ * on load. Keeps trying while the page is open, so a trainer or strap that wakes up later
  * (you start pedalling, you put the strap on) still connects by itself.
  */
 export async function reconnectRemembered(): Promise<void> {
@@ -85,8 +85,10 @@ export async function reconnectRemembered(): Promise<void> {
 }
 
 async function keepTrying(kind: Kind, device: BluetoothDevice): Promise<void> {
-  const until = Date.now() + 10 * 60 * 1000;
-  while (Date.now() < until) {
+  // Every 5 s for the first 10 minutes, then every minute for as long as the page is open,
+  // so Trainic opened long before the ride still finds the trainer and strap when they wake.
+  const fastUntil = Date.now() + 10 * 60 * 1000;
+  for (;;) {
     const slot = slots[kind];
     if (slot.status !== 'off' || (slot.device && slot.device !== device)) return;
     await seen(device, 8000);
@@ -94,7 +96,7 @@ async function keepTrying(kind: Kind, device: BluetoothDevice): Promise<void> {
       await attach(kind, device);
       return;
     } catch {
-      await new Promise((r) => setTimeout(r, 5000));
+      await new Promise((r) => setTimeout(r, Date.now() < fastUntil ? 5000 : 60_000));
     }
   }
 }
