@@ -564,6 +564,9 @@ const openSettings = () => {
   $<HTMLInputElement>('rpmgauge').checked = settings.rpmGauge;
   $<HTMLInputElement>('autocal').checked = settings.autoCalibrate !== false;
   $<HTMLInputElement>('autostart').checked = settings.autoStart !== false;
+  $('reconnect-note').textContent = ble.canAutoReconnect()
+    ? 'Trainer and strap reconnect by themselves when Trainic opens.'
+    : 'Chrome needs a click to connect the trainer and strap. To skip it, turn on chrome://flags/#enable-web-bluetooth-new-permissions-backend and restart Chrome.';
   $('resistance-value').textContent = String(settings.resistance);
   showTrainerMode();
   $('shortcut-list').replaceChildren(...SHORTCUTS.map(({ id, keys, what }) => {
@@ -951,7 +954,6 @@ function startRide(plan: Workout | null, resumeFrom?: RideData): void {
   lastHr = null;
   primeAudio();
   hideBanner();
-  rideNotes = preRideNotes();
   autoArmed = false;
   stillSince = null;
   $('home').hidden = true;
@@ -1544,9 +1546,6 @@ const REARM_MS = 10_000;
 let autoArmed = true;
 let pedalSince: number | null = null;
 let stillSince: number | null = performance.now();
-const mock = new URLSearchParams(location.search);
-const startStyle = mock.get('start') ?? 'b'; // a = instant, b = hint line, c = countdown
-const noteStyle = mock.get('notes') ?? 'a'; // a = home screen, b = first 30 s of the ride
 
 function pedalling(): boolean {
   return (getReading('cadence') ?? 0) > 0 || (getReading('power') ?? 0) > 0;
@@ -1572,23 +1571,22 @@ function tickHome(): void {
     stillSince ??= now;
     if (now - stillSince >= REARM_MS) autoArmed = true;
   }
-  const wait = startStyle === 'c' ? 5000 : AUTO_START_MS;
-  if (pedalSince !== null && canAutoStart() && now - pedalSince >= wait) {
+  if (pedalSince !== null && canAutoStart() && now - pedalSince >= AUTO_START_MS) {
     startRide(autoStartPlan());
     return;
   }
-  renderReady(pedalSince === null ? null : Math.max(0, wait - (now - pedalSince)));
+  renderReady();
 }
 
 /** What could go wrong in this ride, said before it starts: no HR strap, calibration overdue. */
 function preRideNotes(): string[] {
-  if (simEnabled() && !mock.has('notes')) return [];
+  if (simEnabled()) return [];
   const notes: string[] = [];
-  if ((ble.status('hr') !== 'on' && getReading('hr') === null) || mock.has('nohr')) {
+  if (ble.status('hr') !== 'on' && getReading('hr') === null) {
     const known = ble.rememberedName('hr');
     notes.push(ble.status('hr') === 'connecting' ? 'Heart rate strap connecting…' : known ? `${known} not found. Wet the strap and put it on.` : 'No heart rate strap connected.');
   }
-  const cal = mock.has('calDays') ? Date.now() - Number(mock.get('calDays')) * 86_400_000 : lastCalibration();
+  const cal = lastCalibration();
   if (cal !== 'self') {
     const days = cal === null ? null : Math.floor((Date.now() - cal) / 86_400_000);
     if (days === null || days >= CAL_DUE_DAYS) {
@@ -1600,18 +1598,12 @@ function preRideNotes(): string[] {
 }
 const CAL_DUE_DAYS = 14;
 
-function renderReady(countdownMs: number | null): void {
-  const on = settings.autoStart !== false;
-  const plan = autoStartPlan();
-  const what = plan ? plan.name : 'Free ride';
+function renderReady(): void {
   let start = '';
-  if (on && startStyle !== 'a') {
-    if (!autoArmed) start = 'Stop pedalling for a moment to start another ride';
-    else if (!simEnabled() && ble.status('trainer') !== 'on') start = '';
-    else if (startStyle === 'c' && countdownMs !== null) start = `Starting ${what} in ${Math.ceil(countdownMs / 1000)}… stop pedalling to cancel`;
-    else start = `Pedal to start · ${what}`;
+  if (settings.autoStart !== false && (simEnabled() || ble.status('trainer') === 'on')) {
+    start = autoArmed ? `Pedal to start · ${autoStartPlan()?.name ?? 'Free ride'}` : 'Stop pedalling for a moment to start another ride';
   }
-  const notes = noteStyle === 'a' ? preRideNotes() : [];
+  const notes = preRideNotes();
   $('ready-start').textContent = start;
   $('ready-start').hidden = !start;
   $('ready-notes').replaceChildren(...notes.map((t) => {
@@ -1620,15 +1612,14 @@ function renderReady(countdownMs: number | null): void {
     return el;
   }));
   $('ready').hidden = !start && !notes.length;
-  $('ready').classList.toggle('counting', startStyle === 'c' && countdownMs !== null && autoArmed);
 }
 
-// On the ride screen: the same notes for the first 30 s (option B), then gone.
-let rideNotes: string[] = [];
+// On the ride screen: the same notes again for the first 30 s, then gone.
+// Read live, so a strap that connects meanwhile drops off the list.
 function renderRideNotes(seconds: number): void {
-  const show = noteStyle === 'b' && seconds < 30 && rideNotes.length > 0;
-  $('ride-notes').hidden = !show;
-  if (show) $('ride-notes').textContent = rideNotes.map((t) => `⚠ ${t}`).join('\n');
+  const notes = seconds < 30 ? preRideNotes() : [];
+  $('ride-notes').hidden = !notes.length;
+  if (notes.length) $('ride-notes').textContent = notes.map((t) => `⚠ ${t}`).join('\n');
 }
 
 setInterval(tickHome, 250);
