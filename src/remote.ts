@@ -17,7 +17,6 @@ export interface ScreenState {
   powerSub: string; // avg / NP / max
   hrSub: string; // avg / max
   cadSub: string; // avg / max
-  cal: { big: string; main: string; sub: string } | null; // the calibration screen, when it's up
   line: string; // workout name, time left, target
   block: string; // current block and its time left
   progress: BlockProgress | null; // where you are in the current block
