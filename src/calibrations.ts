@@ -8,6 +8,7 @@ export interface Calibration {
   trainer: string | null;
   fromKmh: number | null; // speed when the coast began
   spinS: number | null; // coast to done, seconds
+  raw?: string | null; // anything the trainer sent beyond the FTMS spin-down fields (hex)
 }
 
 const KEY = 'trainic.calibrations';

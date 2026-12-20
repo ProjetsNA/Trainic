@@ -21,7 +21,7 @@ import { attachChartHover, attachLiveChartHover, refreshChartHover, type HoverSt
 import QRCode from 'qrcode';
 import { curvesFromLink, readWorkoutFile, workoutFromLink } from './import';
 import { extensionReadsDays, fetchDays, fetchToday, hasExtension, onRefreshRequest, uploadToNolio } from './nolio';
-import { calibrate, canControl, cancelCalibration, controlMissing, lastAnswer, lastCalibration, onAnswer, onControlChange, releaseControl, resistanceMode, setResistance, setTargetPower } from './control';
+import { calibrate, calibrationExtra, canControl, cancelCalibration, controlMissing, lastAnswer, lastCalibration, onAnswer, onControlChange, releaseControl, resistanceMode, setResistance, setTargetPower } from './control';
 import { DEMO_WORKOUT, applyIntensity, formatStepDuration, stepPill, backStep, blocks, scaleStep, isUnstructured, stepColor, plannedFtpSeries, skipStep, stepAt, stepWatts, targetAt, targetRange, RANGE_HALF_FTP, cadenceRange, renderBlockList, totalSeconds, type Workout } from './workout';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -626,6 +626,7 @@ function runCalibration(status: (text: string) => void): void {
     addCalibration({
       at: Date.now(), ok, trainer: ble.rememberedName('trainer'), fromKmh,
       spinS: ok && coastAt !== null ? Math.round((performance.now() - coastAt) / 100) / 10 : null,
+      raw: calibrationExtra(),
     });
     autoArmed = false; // no ride from the pedalling just done: wait for a still moment first
     renderCalibrations();
@@ -706,7 +707,7 @@ function renderCalibrations(): void {
     const what = document.createElement('span');
     what.className = 'what';
     what.textContent = calDate(c.at);
-    what.title = new Date(c.at).toLocaleString();
+    what.title = new Date(c.at).toLocaleString() + (c.raw ? `\nTrainer sent: ${c.raw}` : '');
     const nums = document.createElement('span');
     nums.className = c.ok ? 'nums' : 'nums failed';
     nums.textContent = !c.ok ? 'Failed'
