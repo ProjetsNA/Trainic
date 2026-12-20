@@ -249,7 +249,15 @@ let calibrating = false;
 let calListener: ((s: CalStep) => void) | null = null;
 let calTimer: ReturnType<typeof setTimeout> | undefined;
 
+/** When the trainer was last calibrated, for the notice before a ride. 'self' = it calibrates itself. */
+export function lastCalibration(): number | 'self' | null {
+  const v = localStorage.getItem('trainic.calibratedAt');
+  return v === 'self' ? 'self' : v ? Number(v) : null;
+}
+
 function calReport(s: CalStep): void {
+  if (s.step === 'done') localStorage.setItem('trainic.calibratedAt', String(Date.now()));
+  if (s.step === 'unsupported') localStorage.setItem('trainic.calibratedAt', 'self');
   calListener?.(s);
   if (s.step === 'done' || s.step === 'failed' || s.step === 'unsupported') endCalibration();
 }

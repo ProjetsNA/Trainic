@@ -62,6 +62,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
   background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px;
 }
 .banner span { flex: 1; }
+.ready { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: baseline; margin-top: 12px; color: var(--muted); }
+.ready #ready-start { color: var(--text, #e5e7eb); }
+.ready.counting #ready-start { color: #22c55e; font-weight: 600; }
+.ready-notes { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.ready-notes span, .hint.ride-notes { color: #eab308; }
+.hint.ride-notes { white-space: pre-line; }
+.ready-notes span::before { content: '⚠ '; }
 
 /* ---------- Ride ---------- */
 

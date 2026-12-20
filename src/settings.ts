@@ -15,6 +15,8 @@ export interface Settings {
   rpmGauge: boolean;
   /** Offer a spin-down calibration at 10 min into a ride (stop pedalling to accept). */
   autoCalibrate: boolean;
+  /** On the home screen, start the ride as soon as you pedal for 3 s. */
+  autoStart: boolean;
   /** Keyboard shortcuts turned off in settings (all on by default). */
   shortcutsOff: ShortcutId[];
 }
@@ -35,7 +37,7 @@ export const SHORTCUTS: { id: ShortcutId; keys: string; what: string }[] = [
 export const shortcutOn = (s: Settings, id: ShortcutId): boolean => !s.shortcutsOff.includes(id);
 
 const KEY = 'trainic.settings';
-const DEFAULTS: Settings = { ftp: 200, weight: 75, maxHr: 185, hrZoneStarts: [], resistance: 25, hrGauge: false, rpmGauge: false, autoCalibrate: true, shortcutsOff: [] };
+const DEFAULTS: Settings = { ftp: 200, weight: 75, maxHr: 185, hrZoneStarts: [], resistance: 25, hrGauge: false, rpmGauge: false, autoCalibrate: true, autoStart: true, shortcutsOff: [] };
 
 export function loadSettings(): Settings {
   try {
