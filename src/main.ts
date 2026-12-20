@@ -965,6 +965,23 @@ function startRide(plan: Workout | null, resumeFrom?: RideData): void {
   renderRide();
 }
 
+// The plan list shows 3 rows at most (the block under way and the next two), so a long
+// workout never makes the header taller and the gauge smaller. The chart shows the whole plan.
+const LIST_ROWS = 3;
+function fitBlockList(): void {
+  const list = $('block-list');
+  const rows = list.querySelectorAll<HTMLElement>('li');
+  if (rows.length <= LIST_ROWS) {
+    list.style.maxHeight = '';
+    return;
+  }
+  const gap = parseFloat(getComputedStyle(rows[0].parentElement!).rowGap) || 0;
+  const rowH = rows[0].getBoundingClientRect().height;
+  list.style.maxHeight = `${LIST_ROWS * rowH + (LIST_ROWS - 1) * gap}px`;
+  const current = list.querySelector<HTMLElement>('.current');
+  list.scrollTop = current ? current.offsetTop - rows[0].offsetTop : list.scrollHeight;
+}
+
 let lastHr: number | null = null;
 const n = (v: number | null) => (v === null ? '--' : String(Math.round(v)));
 
@@ -1001,7 +1018,7 @@ function renderRide(): void {
     }
     $('lap').hidden = !!workout;
     $('back').hidden = $('skip').hidden = !workout;
-    $('block-list').querySelector('.current')?.scrollIntoView({ block: 'nearest' });
+    fitBlockList();
   }
   const st = liveStats!;
   const has = seconds > 0;
