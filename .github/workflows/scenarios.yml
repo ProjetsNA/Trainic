@@ -1,0 +1,36 @@
+# Ride scenarios, on every pull request: Trainic in ?sim on a fake clock, checking what the
+# app does (ERG targets, pauses, quit, resume, .fit, pedal to start). About a minute.
+# Details: tests/scenarios/README.md
+name: Ride scenarios
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scenarios-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  scenarios:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Same browser as the screenshot check. Keep the version equal to @playwright/test in package.json.
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Ride the scenarios
+        env:
+          HOME: /root
+          CI: 'true'
+        run: npm run scenarios -- --trace off

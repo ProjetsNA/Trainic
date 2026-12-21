@@ -21,4 +21,4 @@
 
 What it can't check: the real Direto over Bluetooth (control, refusals, disconnects), the Mini window, the phone link, the Nolio extension.
 
-In a cloud container with Chromium preinstalled: `PW_CHROMIUM=/opt/pw-browsers/chromium npm run scenarios -- --trace off`.
+Runs on every PR (`.github/workflows/scenarios.yml`, check "Ride scenarios"). In a cloud container with Chromium preinstalled: `PW_CHROMIUM=/opt/pw-browsers/chromium npm run scenarios -- --trace off`.
