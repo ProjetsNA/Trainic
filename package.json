@@ -8,7 +8,8 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "shots": "playwright test",
-    "shots:update": "playwright test --update-snapshots=changed"
+    "shots:update": "playwright test --update-snapshots=changed",
+    "scenarios": "playwright test -c playwright.scenarios.config.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.66.1",
