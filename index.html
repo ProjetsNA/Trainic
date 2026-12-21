@@ -68,12 +68,6 @@
       </header>
       <div class="dash" id="dash">
         <div class="pause-sign" id="pause-sign" hidden><span></span><span></span></div>
-        <div class="cal-overlay" id="cal-overlay" hidden>
-          <div class="cal-label">Calibration</div>
-          <div class="cal-big" id="cal-big"></div>
-          <div class="cal-main" id="cal-main"></div>
-          <div class="cal-sub" id="cal-sub"></div>
-        </div>
         <div class="side">
           <div class="metric" id="hr-box">
             <div id="hr-gauge-slot"></div>
@@ -221,7 +215,6 @@
           </label>
           <label class="check"><input id="autostart" type="checkbox" /> Start the ride when I pedal (from the home screen)</label>
           <small class="muted" id="reconnect-note"></small>
-          <label class="check"><input id="autocal" type="checkbox" /> Offer a calibration at 10 min (stop pedalling to accept)</label>
           <div class="calibrate">
             <button type="button" id="calibrate" class="ghost">Calibrate (spin-down)</button>
             <span id="cal-status" class="muted"></span>
@@ -241,9 +234,24 @@
     <dialog id="history-dialog">
       <div class="library">
         <h2>History</h2>
-        <div id="unfinished" class="unfinished" hidden></div>
-        <ol id="history-list" class="history-list"></ol>
-        <p id="history-empty" class="muted" hidden>No rides yet.</p>
+        <div class="tabs" role="tablist">
+          <button type="button" role="tab" id="tab-rides" class="on">Rides <small id="rides-count"></small></button>
+          <button type="button" role="tab" id="tab-cals">Calibrations <small id="cals-count"></small></button>
+        </div>
+        <div id="rides-panel">
+          <div id="unfinished" class="unfinished" hidden></div>
+          <ol id="history-list" class="history-list"></ol>
+          <p id="history-empty" class="muted" hidden>No rides yet.</p>
+        </div>
+        <div id="cals-panel" hidden>
+          <div class="cal-head">
+            <span id="cal-summary" class="muted"></span>
+            <button type="button" id="calibrate-now" class="ghost">Calibrate now</button>
+          </div>
+          <p id="cal-now-status" class="muted" hidden></p>
+          <ol id="cal-list" class="history-list"></ol>
+          <p id="cal-empty" class="muted" hidden>No calibrations yet. Connect the trainer, then Calibrate now.</p>
+        </div>
         <div class="recap-actions"><button id="history-close" class="choice">Close</button></div>
       </div>
     </dialog>

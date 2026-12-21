@@ -6,6 +6,7 @@ import { bestAverage, computeStats, formatDuration, plannedTss, type RideStats }
 import { curveRecords, renderChart, renderPowerCurve, renderWorkoutProfile, powerCurve } from './chart';
 import { createGauge, createHrGauge, createRpmGauge } from './gauge';
 import { openMini, closeMini, updateMini } from './mini';
+import { addCalibration, deleteCalibration, isUnusual, listCalibrations, usualSpin } from './calibrations';
 import { type Debrief, type SavedRide, deleteRide, listRides, saveRide, downloadFit, loadBestCurve, loadYearCurve, mergeCurves, saveBestCurve, addCurveHistory } from './storage';
 import { simEnabled, startSim } from './sim';
 import { beep as beepHere, primeAudio } from './beep';
@@ -20,7 +21,7 @@ import { attachChartHover, attachLiveChartHover, refreshChartHover, type HoverSt
 import QRCode from 'qrcode';
 import { curvesFromLink, readWorkoutFile, workoutFromLink } from './import';
 import { extensionReadsDays, fetchDays, fetchToday, hasExtension, onRefreshRequest, uploadToNolio } from './nolio';
-import { calibrate, canControl, cancelCalibration, type CalStep, controlMissing, lastAnswer, lastCalibration, onAnswer, onControlChange, releaseControl, resistanceMode, setResistance, setTargetPower } from './control';
+import { calibrate, calibrationExtra, canControl, cancelCalibration, controlMissing, lastAnswer, lastCalibration, onAnswer, onControlChange, releaseControl, resistanceMode, setResistance, setTargetPower } from './control';
 import { DEMO_WORKOUT, applyIntensity, formatStepDuration, stepPill, backStep, blocks, scaleStep, isUnstructured, stepColor, plannedFtpSeries, skipStep, stepAt, stepWatts, targetAt, targetRange, RANGE_HALF_FTP, cadenceRange, renderBlockList, totalSeconds, type Workout } from './workout';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -115,6 +116,8 @@ async function renderHistory(): Promise<void> {
       btn('Discard', false, () => { clearDraft(); renderHistory(); }),
     );
   }
+  $('rides-count').textContent = rides.length ? String(rides.length) : '';
+  renderCalibrations();
   $('history-empty').hidden = !!rides.length || !!draft;
   $('history-list').replaceChildren(...rides.map((r) => {
     const li = document.createElement('li');
@@ -516,6 +519,7 @@ onRefreshRequest(() => syncFromNolio());
 window.addEventListener('storage', (e) => (e.key === TODAY_KEY || e.key === PLAN_KEY) && !recorder && renderToday());
 $('workout').onclick = () => openLibrary();
 $('open-history').onclick = () => {
+  showHistoryTab(false);
   renderHistory();
   $<HTMLDialogElement>('history-dialog').showModal();
 };
@@ -562,7 +566,6 @@ const openSettings = () => {
   $<HTMLInputElement>('resistance').value = String(settings.resistance);
   $<HTMLInputElement>('hrgauge').checked = settings.hrGauge;
   $<HTMLInputElement>('rpmgauge').checked = settings.rpmGauge;
-  $<HTMLInputElement>('autocal').checked = settings.autoCalibrate !== false;
   $<HTMLInputElement>('autostart').checked = settings.autoStart !== false;
   $('reconnect-note').textContent = ble.canAutoReconnect()
     ? 'Trainer and strap reconnect by themselves when Trainic opens.'
@@ -612,28 +615,132 @@ if (sharingWasOn()) startSharing(() => undefined).catch(() => undefined);
 // A tap on the phone screen pauses or lifts the pause, like the space bar.
 onPhonePause(() => togglePause());
 
-// Spin-down calibration, from the Trainer section of the settings.
-const calStatus = (text: string) => ($('cal-status').textContent = text);
-$('calibrate').onclick = () => {
-  calStatus('Starting…');
+// Spin-down calibration, from History (Calibrations tab) or the Trainer section of the settings.
+// Never during a ride. Each one is logged with the coast time Trainic measures itself.
+function runCalibration(status: (text: string) => void): void {
+  status('Starting…');
   let speedTimer: ReturnType<typeof setInterval> | undefined;
+  let coastAt: number | null = null;
+  let fromKmh: number | null = null;
+  const log = (ok: boolean) => {
+    addCalibration({
+      at: Date.now(), ok, trainer: ble.rememberedName('trainer'), fromKmh,
+      spinS: ok && coastAt !== null ? Math.round((performance.now() - coastAt) / 100) / 10 : null,
+      raw: calibrationExtra(),
+    });
+    autoArmed = false; // no ride from the pedalling just done: wait for a still moment first
+    renderCalibrations();
+  };
   calibrate((s) => {
     clearInterval(speedTimer);
     if (s.step === 'speedup') {
-      const show = () => calStatus(`Pedal up to ${Math.round(s.high)} km/h (now ${Math.round(getReading('speed') ?? 0)} km/h)`);
+      const show = () => status(`Pedal up to ${Math.round(s.high)} km/h (now ${Math.round(getReading('speed') ?? 0)} km/h)`);
       show();
       speedTimer = setInterval(show, 500);
-    } else if (s.step === 'coast') calStatus('Stop pedaling and let the flywheel spin down…');
-    else if (s.step === 'done') calStatus('Calibrated ✓');
-    else if (s.step === 'failed') calStatus('Calibration failed. Try again.');
-    else if (s.step === 'unsupported') calStatus("Your trainer calibrates itself: no spin-down needed.");
-    else if (s.step === 'nocontrol') calStatus('Connect the trainer first.');
+    } else if (s.step === 'coast') {
+      coastAt = performance.now();
+      const v = getReading('speed');
+      fromKmh = v !== null ? Math.round(v * 10) / 10 : null;
+      status('Stop pedaling and let the flywheel spin down…');
+    } else if (s.step === 'done') {
+      log(true);
+      status('Calibrated ✓');
+    } else if (s.step === 'failed') {
+      log(false);
+      status('Calibration failed. Try again.');
+    } else if (s.step === 'unsupported') status('Your trainer calibrates itself: no spin-down needed.');
+    else if (s.step === 'nocontrol') status('Connect the trainer first.');
   });
-};
+}
+const calStatus = (text: string) => ($('cal-status').textContent = text);
+$('calibrate').onclick = () => runCalibration(calStatus);
 $<HTMLDialogElement>('settings').addEventListener('close', () => {
   cancelCalibration();
   calStatus('');
 });
+const calNowStatus = (text: string) => {
+  $('cal-now-status').textContent = text;
+  $('cal-now-status').hidden = !text;
+};
+$('calibrate-now').onclick = () => runCalibration(calNowStatus);
+$<HTMLDialogElement>('history-dialog').addEventListener('close', () => {
+  cancelCalibration();
+  calNowStatus('');
+});
+
+// History tabs: rides, calibrations.
+function showHistoryTab(cals: boolean): void {
+  $('tab-rides').classList.toggle('on', !cals);
+  $('tab-cals').classList.toggle('on', cals);
+  $('tab-rides').setAttribute('aria-selected', String(!cals));
+  $('tab-cals').setAttribute('aria-selected', String(cals));
+  $('rides-panel').hidden = cals;
+  $('cals-panel').hidden = !cals;
+}
+$('tab-rides').onclick = () => showHistoryTab(false);
+$('tab-cals').onclick = () => showHistoryTab(true);
+
+const calDate = (at: number) => new Date(at).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+function daysAgo(at: number): string {
+  const d = Math.floor((Date.now() - at) / 86_400_000);
+  return d === 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`;
+}
+
+function renderCalibrations(): void {
+  const list = listCalibrations();
+  const usual = usualSpin(list);
+  $('cals-count').textContent = list.length ? String(list.length) : '';
+  const last = list.find((c) => c.ok);
+  const summary: (string | Node)[] = [];
+  if (lastCalibration() === 'self') summary.push('Your trainer calibrates itself');
+  else if (last) {
+    const b = document.createElement('b');
+    b.textContent = daysAgo(last.at);
+    summary.push('Last: ', b);
+  }
+  const rest = [last?.trainer, usual !== null ? `usual spin-down ${usual.toFixed(1)} s` : null].filter(Boolean).join(' · ');
+  if (rest) summary.push(summary.length ? ` · ${rest}` : rest);
+  $('cal-summary').replaceChildren(...summary);
+  $('cal-empty').hidden = !!list.length;
+  $('cal-list').replaceChildren(...list.map((c) => {
+    const li = document.createElement('li');
+    const what = document.createElement('span');
+    what.className = 'what';
+    what.textContent = calDate(c.at);
+    what.title = new Date(c.at).toLocaleString() + (c.raw ? `\nTrainer sent: ${c.raw}` : '');
+    const nums = document.createElement('span');
+    nums.className = c.ok ? 'nums' : 'nums failed';
+    nums.textContent = !c.ok ? 'Failed'
+      : [c.spinS !== null ? `Spin-down ${c.spinS.toFixed(1)} s` : 'Done', c.fromKmh !== null ? `from ${c.fromKmh.toFixed(1)} km/h` : ''].filter(Boolean).join(' · ');
+    const extra: HTMLElement[] = [];
+    if (isUnusual(c, usual)) {
+      li.classList.add('unusual');
+      const flag = document.createElement('span');
+      flag.className = 'flag';
+      flag.textContent = 'Unusual';
+      flag.title = `Usual spin-down is ${usual!.toFixed(1)} s: this one may be off. Calibrate again.`;
+      extra.push(flag);
+    }
+    const del = document.createElement('button');
+    del.className = 'ghost delete-ride';
+    del.textContent = '×';
+    del.title = 'Delete this calibration';
+    del.setAttribute('aria-label', 'Delete this calibration');
+    del.onclick = () => {
+      if (!del.classList.contains('confirm')) {
+        del.classList.add('confirm');
+        del.textContent = 'Delete?';
+        return;
+      }
+      deleteCalibration(c.at);
+      renderCalibrations();
+      renderReady();
+    };
+    del.onblur = () => { del.classList.remove('confirm'); del.textContent = '×'; };
+    li.append(what, nums, ...extra, del);
+    return li;
+  }));
+}
 $('pause-settings').onclick = openSettings;
 
 $<HTMLDialogElement>('settings').addEventListener('close', () => {
@@ -648,7 +755,6 @@ $<HTMLDialogElement>('settings').addEventListener('close', () => {
     resistance: Number($<HTMLInputElement>('resistance').value),
     hrGauge: $<HTMLInputElement>('hrgauge').checked,
     rpmGauge: $<HTMLInputElement>('rpmgauge').checked,
-    autoCalibrate: $<HTMLInputElement>('autocal').checked,
     autoStart: $<HTMLInputElement>('autostart').checked,
     shortcutsOff: [...document.querySelectorAll<HTMLInputElement>('#shortcut-list input')]
       .filter((b) => !b.checked)
@@ -783,98 +889,6 @@ function driveTrainer(seconds: number): void {
   else setResistance(w !== null ? 0 : (resistancePreview ?? settings.resistance) * k);
 }
 
-// ---------- Calibration offer at 10 min ----------
-// From 9:50 a countdown asks to stop pedalling to calibrate. Stopping (within 20 s after
-// 10:00) starts a spin-down: speed up to the trainer's speed, then coast. Pedalling on skips
-// it. In a workout it waits for the first block under 80% FTP after 10 min. Once per ride.
-const CAL_AT = 600;
-const CAL_LEAD = 10;
-const CAL_WINDOW = 20;
-type AutoCal = { phase: 'offer'; startedAt: number } | { phase: 'run'; step: CalStep | null } | { phase: 'end'; text: string; until: number };
-let autoCal: AutoCal | null = null;
-let autoCalDone = false;
-let autoCalStart = CAL_AT;
-
-function easyHere(seconds: number): boolean {
-  if (!workout) return true;
-  const at = stepAt(workout, seconds);
-  if (!at) return true; // after the plan: free ride
-  const s = workout.steps[at.index];
-  if (s.free) return true;
-  const [a, b] = stepWatts(workout, s, settings.ftp);
-  return Math.max(a, b) < settings.ftp * 0.8; // below 80% FTP is easy enough to calibrate
-}
-
-function endAutoCal(): void {
-  if (autoCal?.phase === 'run') {
-    cancelCalibration();
-    recorder?.resume(); // the clock restarts on the next pedal stroke
-  }
-  autoCal = null;
-  autoCalDone = true;
-}
-
-function tickAutoCal(seconds: number): void {
-  if (!recorder) return;
-  const cadence = getReading('cadence') ?? 0;
-  if (!autoCal) {
-    if (autoCalDone || settings.autoCalibrate === false || !canControl() || recorder.state !== 'running') return;
-    if (seconds < CAL_AT - CAL_LEAD || !easyHere(seconds)) return;
-    autoCalStart = Math.max(CAL_AT, seconds + CAL_LEAD);
-    autoCal = { phase: 'offer', startedAt: seconds };
-  }
-  if (autoCal.phase === 'offer') {
-    if (seconds > autoCalStart + CAL_WINDOW || (seconds >= autoCalStart - CAL_LEAD && !easyHere(seconds) && workout)) return endAutoCal();
-    if (cadence < 5) {
-      autoCal = { phase: 'run', step: null };
-      // The clock (and the workout) holds for the whole spin-down: it's mostly coasting.
-      recorder.pause();
-      calibrate((step) => {
-        if (autoCal?.phase !== 'run') return;
-        if (step.step === 'speedup' || step.step === 'coast') autoCal.step = step;
-        else {
-          const text = step.step === 'done' ? 'Calibrated ✓' : step.step === 'unsupported' ? 'Your trainer calibrates itself' : step.step === 'nocontrol' ? 'Trainer not connected' : 'Calibration failed';
-          autoCal = { phase: 'end', text, until: performance.now() + 4000 };
-          autoCalDone = true;
-          recorder?.resume(); // back to riding: the clock restarts on the next pedal stroke
-        }
-      });
-    }
-  }
-  if (autoCal?.phase === 'end' && performance.now() > autoCal.until) {
-    autoCal = null;
-  }
-}
-
-function renderAutoCal(seconds: number): void {
-  const box = $('cal-overlay');
-  $('dash').classList.toggle('calibrating', !!autoCal);
-  box.hidden = !autoCal;
-  if (!autoCal) return;
-  let big = '';
-  let main = '';
-  let sub = '';
-  if (autoCal.phase === 'offer') {
-    const left = Math.ceil(autoCalStart - seconds);
-    big = left > 0 ? String(left) : '';
-    main = 'Stop pedalling to calibrate';
-    sub = 'Keep pedalling normally to skip';
-  } else if (autoCal.phase === 'run') {
-    const st = autoCal.step;
-    if (st?.step === 'speedup') {
-      big = String(Math.round(getReading('speed') ?? 0));
-      main = `Speed up to ${Math.round(st.high)} km/h`;
-      sub = 'km/h now · then stop pedalling when asked';
-    } else if (st?.step === 'coast') {
-      main = 'Stop pedalling';
-      sub = 'Let the flywheel spin down…';
-    } else main = 'Starting…';
-  } else main = autoCal.text;
-  $('cal-big').textContent = big;
-  $('cal-main').textContent = main;
-  $('cal-sub').textContent = sub;
-}
-
 // Two beeps around each block change: a small one 3 s before, one on the change.
 let beepedAt = -1;
 function beepForBlocks(t: number): void {
@@ -938,8 +952,6 @@ function startRide(plan: Workout | null, resumeFrom?: RideData): void {
   stepKey = '';
   setFirst = -1;
   setAvgs.clear();
-  autoCal = null;
-  autoCalDone = !!resumeFrom; // offered once per ride, not again on a resumed one
   freePlan = plan && isUnstructured(plan) ? plan : null;
   if (freePlan) plan = null;
   // A copy: skipping a step edits the plan for this ride only.
@@ -1062,10 +1074,7 @@ function renderRide(): void {
   renderRideNotes(seconds);
   $('time-sub').textContent = has ? `${st.distanceKm.toFixed(1)} km · TSS ${n(st.tss)}` : '';
 
-  tickAutoCal(seconds);
-  renderAutoCal(seconds);
-  // While calibrating the clock holds, but the pause sign stays hidden.
-  const paused = (recorder.state === 'paused' || recorder.state === 'autopaused') && !autoCal;
+  const paused = recorder.state === 'paused' || recorder.state === 'autopaused';
   $('pause-sign').hidden = !paused;
   $('dash').classList.toggle('paused', paused);
   // Pause (Space or 10 s auto pause) and the menu are independent: a pause only shows the sign.
@@ -1090,7 +1099,6 @@ function renderRide(): void {
     powerSub: $('power-sub').textContent ?? '',
     hrSub: $('hr-sub').textContent ?? '',
     cadSub: $('cadence-sub').textContent ?? '',
-    cal: $('cal-overlay').hidden ? null : { big: $('cal-big').textContent ?? '', main: $('cal-main').textContent ?? '', sub: $('cal-sub').textContent ?? '' },
     line: workout ? $('workout-line').textContent ?? '' : '',
     block: at && blockEl ? [blockEl.querySelector('.block-text')?.textContent, blockEl.querySelector('.block-left')?.textContent].filter(Boolean).join(' · ') : '',
     progress,
@@ -1337,11 +1345,6 @@ function showShortPrompt(show: boolean, rerender = true): void {
 
 function togglePause(): void {
   if (!recorder) return;
-  if (autoCal) {
-    const running = autoCal.phase === 'run';
-    endAutoCal();
-    if (running) return; // a tap during the spin-down just stops it (and lifts its pause)
-  }
   if (recorder.state === 'paused') recorder.resume();
   else recorder.pause();
 }
@@ -1610,7 +1613,7 @@ function preRideNotes(): string[] {
     const days = cal === null ? null : Math.floor((Date.now() - cal) / 86_400_000);
     if (days === null || days >= CAL_DUE_DAYS) {
       const when = days === null ? 'Not calibrated yet' : `Last calibration ${days} days ago`;
-      notes.push(settings.autoCalibrate !== false ? `${when}: Trainic will offer it at 10 min.` : `${when}.`);
+      notes.push(`${when}: calibrate from History.`);
     }
   }
   return notes;
