@@ -21,6 +21,8 @@ export interface ScreenState {
   block: string; // current block and its time left
   progress: BlockProgress | null; // where you are in the current block
   next: NextStep | null; // the step coming after this one (workouts only)
+  ftp: number; // for the power gauge's zones
+  range: [number, number] | null; // target range on the power gauge
 }
 
 /** The next step, for the phone: its pill (target, zone colour), length, watts and when it starts. */
@@ -37,6 +39,7 @@ export interface BlockProgress {
   rep: string; // HTML, e.g. "Rep <b>2/3</b>", empty for a single block
   target: string; // HTML: current target in W and % (with where a ramp ends)
   left: string; // countdown of the step under way
+  avg: string; // average power of the step under way so far (bare), or empty
   avgs: string[]; // per segment: average power ridden in that interval (bare), or empty
   note: string; // coach note for this moment, or empty
   segs: { flex: number; color: string; fill: number }[];

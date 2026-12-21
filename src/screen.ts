@@ -4,6 +4,8 @@
 
 import { renderProgress } from './progress';
 import { renderBattery, watchBattery } from './battery';
+import { createGauge } from './gauge';
+import type { Settings } from './settings';
 import type { ScreenState } from './remote';
 
 export function screenMarkup(withBattery: boolean): string {
@@ -13,14 +15,14 @@ export function screenMarkup(withBattery: boolean): string {
       <div class="phone-line" data-line></div>
       <div class="phone-block" data-block></div>
       <div class="block-prog phone-prog" data-prog hidden>
-        <div class="bp-info"><span data-bp-rep></span><span data-bp-target></span><span class="bp-left" data-bp-left></span></div>
+        <div class="bp-info"><span data-bp-rep></span><span data-bp-target></span><span class="bp-avg" data-bp-avg></span><span class="bp-left" data-bp-left></span></div>
         <div class="bp-segs" data-bp-segs></div>
         <div class="bp-note" data-bp-note hidden></div>
       </div>
-      <div class="phone-power" data-power-tile><span data-power>--</span><small data-power-sub></small></div>
+      <div class="phone-power" data-power-tile><div class="phone-gauge" data-gauge></div><small data-power-sub></small></div>
       <div class="phone-row">
-        <div><span data-hr>--</span><small>bpm</small><small class="phone-sub" data-hr-sub></small></div>
-        <div><span data-cad>--</span><small>rpm</small><small class="phone-sub" data-cad-sub></small></div>
+        <div class="phone-hr"><span data-hr>--</span><small>bpm</small><small class="phone-sub" data-hr-sub></small></div>
+        <div class="phone-cad"><span data-cad>--</span><small>rpm</small><small class="phone-sub" data-cad-sub></small></div>
       </div>
       <div class="phone-next" data-next hidden><span class="phone-next-label">Next</span><span class="pill" data-next-pill></span><b data-next-len></b><span class="phone-next-when" data-next-when></span></div>
       <div class="phone-time" data-time>0:00</div>
@@ -37,12 +39,12 @@ export function mountScreen(root: HTMLElement, withBattery: boolean): (d: Screen
   const q = (sel: string) => root.querySelector<HTMLElement>(sel)!;
   const fmt = (v: number | null) => (v === null ? '--' : String(Math.round(v)));
   if (withBattery) watchBattery((b) => renderBattery(q('[data-battery]'), b));
+  // Power on the same gauge as the ride screen: zones around it, target band, fill by zone.
+  const gauge = createGauge();
+  q('[data-gauge]').append(gauge.root);
   return (d) => {
-    q('[data-power]').textContent = fmt(d.power);
+    gauge.update(d.power, { ftp: d.ftp ?? 200 } as Settings, d.range ?? null);
     q('[data-power-sub]').textContent = d.powerSub;
-    const lit = !!d.zoneColor && !d.paused;
-    q('[data-power-tile]').style.background = lit ? d.zoneColor! : '';
-    q('[data-power-tile]').classList.toggle('lit', lit);
     q('[data-hr]').textContent = fmt(d.hr);
     q('[data-hr-sub]').textContent = d.hrSub;
     q('[data-cad]').textContent = fmt(d.cadence);

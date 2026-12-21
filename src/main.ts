@@ -977,21 +977,24 @@ function startRide(plan: Workout | null, resumeFrom?: RideData): void {
   renderRide();
 }
 
-// The plan list shows 3 rows at most (the block under way and the next two), so a long
-// workout never makes the header taller and the gauge smaller. The chart shows the whole plan.
-const LIST_ROWS = 3;
+// The plan list: the block under way and up to 9 after it, as many whole blocks as fit
+// its box (the top half of the left column). Blocks already done leave from the top first,
+// so the one under way stays in view. No block is ever cut in half.
+const LIST_ROWS = 10;
 function fitBlockList(): void {
   const list = $('block-list');
-  const rows = list.querySelectorAll<HTMLElement>('li');
-  if (rows.length <= LIST_ROWS) {
-    list.style.maxHeight = '';
-    return;
-  }
-  const gap = parseFloat(getComputedStyle(rows[0].parentElement!).rowGap) || 0;
-  const rowH = rows[0].getBoundingClientRect().height;
-  list.style.maxHeight = `${LIST_ROWS * rowH + (LIST_ROWS - 1) * gap}px`;
-  const current = list.querySelector<HTMLElement>('.current');
-  list.scrollTop = current ? current.offsetTop - rows[0].offsetTop : list.scrollHeight;
+  const rows = [...list.querySelectorAll<HTMLElement>('li')];
+  rows.forEach((r) => (r.hidden = false));
+  list.scrollTop = 0;
+  const current = Math.max(0, rows.findIndex((r) => r.classList.contains('current')));
+  let top = 0;
+  let bottom = rows.length - 1;
+  // Done blocks first, then the far end of the plan, until 10 are left.
+  while (bottom - top + 1 > LIST_ROWS && top < current) rows[top++].hidden = true;
+  while (bottom - top + 1 > LIST_ROWS) rows[bottom--].hidden = true;
+  const over = () => list.scrollHeight > list.clientHeight + 1;
+  while (over() && top < current) rows[top++].hidden = true;
+  while (over() && bottom > Math.max(top, current)) rows[bottom--].hidden = true;
 }
 
 let lastHr: number | null = null;
@@ -1103,6 +1106,8 @@ function renderRide(): void {
     block: at && blockEl ? [blockEl.querySelector('.block-text')?.textContent, blockEl.querySelector('.block-left')?.textContent].filter(Boolean).join(' · ') : '',
     progress,
     next: workout && at ? nextStep(workout, at, seconds) : null,
+    ftp: settings.ftp,
+    range: workout ? targetRange(workout, seconds, settings.ftp) : cruiseBand,
   };
   sendScreen(screen);
   updateMini(screen);
@@ -1163,7 +1168,8 @@ function setAverages(plan: Workout, block: { steps: Workout['steps'] }, first: n
   // Easy steps (below 75% of FTP, or free) are rests: no average. Over-unders keep both.
   const easy = block.steps.map((s) => { const [a, b] = stepWatts(plan, s, settings.ftp); return s.free || (a + b) / 2 < 0.75 * settings.ftp; });
   const isRest = (i: number) => easy[i % block.steps.length];
-  return Array.from({ length: n }, (_, i) => (isRest(i) ? '' : setAvgs.get(first + i) ?? ''));
+  // The step under way always shows its average, easy or not (an endurance block too).
+  return Array.from({ length: n }, (_, i) => (isRest(i) && first + i !== o ? '' : setAvgs.get(first + i) ?? ''));
 }
 
 function blockProgress(w: Workout, t: number): BlockProgress | null {
@@ -1214,12 +1220,14 @@ function blockProgress(w: Workout, t: number): BlockProgress | null {
   }
   // A coach note shows for 20 s from its time in the step.
   const into = t - stepStart;
+  const avgNow = stepAverage(`${at.index}:${stepStart}`);
   const note = [...(step.notes ?? [])].reverse().find((n) => n.at <= into && into - n.at < 20)?.text ?? '';
   return {
     rep: block.reps > 1 ? `Rep <b>${rep}/${block.reps}</b>` : '',
     target,
     left: formatDuration(Math.max(0, stepStart + step.seconds - t)),
-    avgs: setAverages(plan, block, first, n, o, stepAverage(`${at.index}:${stepStart}`)),
+    avgs: setAverages(plan, block, first, n, o, avgNow),
+    avg: avgNow,
     note,
     segs,
   };
