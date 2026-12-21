@@ -15,6 +15,7 @@ const plain = (s) => s.replace(/\u001b\[[0-9;]*m/g, '');
 const changed = new Map(); // screen → { expected, actual, diff }
 const problems = [];
 const notes = [];
+const newShots = new Set();
 const walk = (suite) => {
   for (const spec of suite.specs ?? []) {
     for (const t of spec.tests ?? []) {
@@ -31,7 +32,10 @@ const walk = (suite) => {
         }
         for (const e of r.errors ?? []) {
           const msg = plain(e.message ?? '');
-          if (/toHaveScreenshot/.test(msg)) continue; // shown as pictures
+          // No baseline yet: Playwright writes this run's picture as one, so there is no "before".
+          const fresh = /A snapshot doesn't exist at .*[\\/]([^\\/]+)\.png/.exec(msg);
+          if (fresh) newShots.add(fresh[1]);
+          if (fresh || /toHaveScreenshot/.test(msg)) continue; // shown as pictures
           // Keep the readable part: our own message, plus the list of problems if there is one.
           const lines = msg.split('\n').filter((l) => /^\s*\+\s+"/.test(l)).map((l) => l.replace(/^\s*\+\s+"|",?$/g, '').replace(/\\"/g, '"'));
           const head = msg.split('\n')[0].replace(/^Error: /, '');
@@ -46,9 +50,17 @@ for (const s of results.suites ?? []) walk(s);
 
 const img = (f, alt) => (f ? `<img src="{{BASE}}/${f}" alt="${alt}" width="420">` : '—');
 let md = '<!-- trainic-screenshots -->\n## Screenshot check\n\n';
+for (const name of newShots) {
+  const s = changed.get(name) ?? {};
+  delete s.expected;
+  delete s.diff;
+  changed.set(name, s);
+}
 const shots = [...changed.entries()].sort(([a], [b]) => a.localeCompare(b));
 if (shots.length) {
-  md += `**${shots.length} screen${shots.length > 1 ? 's' : ''} changed.** If the change is wanted, add the \`update-screenshots\` label to this PR: the check saves these as the new baselines (in a commit on this branch) and goes green.\n\n`;
+  const fresh = shots.filter(([n]) => newShots.has(n)).length;
+  const what = [shots.length - fresh && `${shots.length - fresh} changed`, fresh && `${fresh} new (no baseline yet)`].filter(Boolean).join(', ');
+  md += `**Screens: ${what}.** If the change is wanted, add the \`update-screenshots\` label to this PR: the check saves these as the new baselines (in a commit on this branch) and goes green.\n\n`;
   md += '| Screen | Before (baseline) | After (this PR) |\n|---|---|---|\n';
   for (const [name, s] of shots) {
     md += `| \`${name}\`${s.expected ? '' : '<br>new screen, no baseline yet'} | ${img(s.expected, 'before')} | ${img(s.actual, 'after')} |\n`;
