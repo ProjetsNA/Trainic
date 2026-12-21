@@ -536,3 +536,85 @@ body.mini .phone-time { grid-area: auto; grid-column: 2; grid-row: 3; justify-se
 /* Settings: when the window is too short, the sections scroll and Save / Cancel stay in view. */
 .settings-form > .recap-actions { position: sticky; bottom: -24px; margin: 0 -28px -24px; padding: 12px 28px 16px; background: var(--panel); border-top: 1px solid var(--line); z-index: 1; }
 @media (max-height: 700px) { .settings-form > .recap-actions { bottom: -14px; margin: 0 -20px -14px; padding: 10px 20px 12px; } }
+
+/* ---------- Ride screen: plan list fills the left column, HR and rpm at the bottom ---------- */
+@media (min-width: 701px) and (min-height: 521px) {
+  #ride {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto auto; column-gap: 2vw; position: relative;
+  }
+  #ride .ride-head, #ride .dash { display: contents; }
+  #ride .plan { grid-column: 1; grid-row: 1 / 3; display: flex; flex-direction: column; min-height: 0; width: 100%; max-width: 460px; }
+  #ride .plan #block-list { flex: 1 1 0; min-height: 0; max-height: none; overflow: hidden; padding-bottom: 8px; }
+  #ride .time-col { grid-column: 2; grid-row: 1; }
+  #ride .head-right { grid-column: 3; grid-row: 1; }
+  #ride .center { grid-column: 2; grid-row: 2 / 4; min-height: 0; }
+  #ride .side:has(#hr-box) { grid-column: 1; grid-row: 3; align-self: end; }
+  #ride .side:has(#cad-box) { grid-column: 3; grid-row: 3; align-self: end; }
+  #ride .live-chart { grid-column: 1 / -1; grid-row: 4; margin-top: clamp(4px, 1vh, 12px); }
+  #ride .pause-sign, #ride .cal-overlay { grid-column: 1 / -1; grid-row: 2 / 4; }
+  #gauge-slot .gauge { max-height: 56vh; }
+  /* Mock B: HR and rpm smaller. */
+  body.v-b #ride .metric .value { font-size: clamp(2rem, 8vh, 6rem); }
+  body.v-b #ride .metric .label { margin-top: 2px; }
+  body.v-b #ride .metric .sub { margin-top: 4px; font-size: clamp(0.85rem, 2vh, 1.2rem); }
+}
+/* Average of the step under way. A: in its segment of the bar. B: beside the target. */
+.bp-avg { white-space: nowrap; }
+.bp-avg:empty { display: none; }
+body.v-a .bp-avg { display: none; }
+body.v-b .bp-segs span.now .seg-avg { display: none; }
+
+/* ---------- Phone and Mini: power gauge, small HR and rpm ---------- */
+.phone-power { background: none; padding: 0; min-height: 0; }
+.phone-gauge { flex: 1 1 0; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; }
+.phone-gauge .gauge { width: auto; height: 100%; max-width: 100%; max-height: 100%; }
+.phone-power small { color: var(--muted); }
+.phone-row div { padding: 8px; }
+.phone-row span { font-size: min(13vw, 8vh); }
+.phone-row small { font-size: 0.85rem; }
+/* Phone B: HR and rpm on either side of the gauge's open bottom. */
+body.v-b .phone { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto auto auto minmax(0, 1fr) auto auto auto; }
+body.v-b .phone > * { grid-column: 1 / -1; }
+body.v-b .phone-power { grid-row: 4; }
+body.v-b .phone-row { display: contents; }
+body.v-b .phone-row > div { grid-row: 5; background: none; padding: 0; margin-top: -14vh; z-index: 1; }
+body.v-b .phone-row > .phone-hr { grid-column: 1; align-items: flex-start; }
+body.v-b .phone-row > .phone-cad { grid-column: 2; align-items: flex-end; }
+body.v-b .phone-power small { margin-top: 0; }
+
+/* Mini A: gauge left, HR and rpm stacked on the right. */
+body.mini .phone { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
+body.mini .phone-power { padding: 0; background: none; }
+body.mini .phone-power small { display: none; }
+body.mini .phone-gauge .gauge { max-height: 100%; }
+body.mini .phone-row { display: grid; grid-template-rows: 1fr 1fr; grid-template-columns: 1fr; }
+body.mini .phone-row div { flex-direction: row; align-items: baseline; justify-content: flex-start; gap: 4px; padding: 0 6px; background: none; }
+body.mini .phone-row span { font-size: min(9vw, 26vh); }
+body.mini .phone-row .phone-sub { margin-left: auto; }
+/* Mini B: HR | gauge | rpm, like the ride screen. */
+body.mini.v-b .phone { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
+body.mini.v-b .phone-prog { grid-column: 1 / -1; grid-row: 1; }
+body.mini.v-b .phone-power { grid-column: 2; grid-row: 2 / 4; }
+body.mini.v-b .phone-row { display: contents; }
+body.mini.v-b .phone-row > div { grid-row: 2; margin: 0; flex-direction: column; align-items: center; justify-content: center; gap: 0; }
+body.mini.v-b .phone-row > .phone-hr { grid-column: 1; }
+body.mini.v-b .phone-row > .phone-cad { grid-column: 3; }
+body.mini.v-b .phone-row .phone-sub { margin: 0; }
+body.mini.v-b .phone-next { grid-column: 1; grid-row: 3; font-size: 9px; }
+body.mini.v-b .phone-time { grid-column: 3; grid-row: 3; justify-self: center; }
+#block-list li[hidden] { display: none; }
+body.v-b .phone > .phone-bat { grid-column: auto; grid-row: auto; }
+body.v-b:not(.mini) .phone-prog .bp-info { font-size: 0.9rem; gap: 8px; }
+body.v-b .phone-prog .bp-info > span { white-space: nowrap; }
+/* Mini: the bar is too thin for numbers, so the average sits beside the target in both. */
+body.mini .seg-avg { display: none; }
+body.mini .bp-avg { display: inline; }
+body.mini.v-b .phone { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr); }
+body.mini.v-b .phone-power { min-width: 0; height: 100%; }
+body.mini .phone-power { overflow: hidden; }
+body.mini .phone-gauge { height: 100%; flex: 1 1 auto; }
+body.mini .phone-gauge .gauge { height: 100%; width: auto; }
+body.mini .phone { height: 100vh; }
+body.mini.v-b .phone-next-when { display: none; }
+body.mini.v-b .phone-next { justify-self: center; z-index: 1; }

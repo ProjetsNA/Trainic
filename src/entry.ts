@@ -8,6 +8,7 @@ if (screenId) {
   document.querySelector('link[rel="manifest"]')?.remove();
   import('./remote').then(({ runPhoneScreen }) => {
     document.body.replaceChildren();
+    document.body.classList.add('phone-page');
     const root = document.createElement('main');
     document.body.append(root);
     runPhoneScreen(screenId, root);

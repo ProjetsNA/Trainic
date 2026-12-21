@@ -7,6 +7,8 @@ export function renderProgress(root: HTMLElement, p: BlockProgress | null): void
   root.querySelector('#bp-rep, [data-bp-rep]')!.innerHTML = p.rep;
   root.querySelector('#bp-target, [data-bp-target]')!.innerHTML = p.target;
   root.querySelector('#bp-left, [data-bp-left]')!.textContent = p.left;
+  const avg = root.querySelector<HTMLElement>('#bp-avg, [data-bp-avg]');
+  if (avg) avg.innerHTML = p.avg ? `avg <b>${p.avg} W</b>` : '';
   const note = root.querySelector<HTMLElement>('#bp-note, [data-bp-note]')!;
   note.textContent = p.note;
   note.hidden = !p.note;
@@ -28,6 +30,7 @@ export function renderProgress(root: HTMLElement, p: BlockProgress | null): void
     fill.style.background = s.color;
     fill.style.width = `${(s.fill * 100).toFixed(2)}%`;
     seg.classList.toggle('done', s.fill >= 1);
+    seg.classList.toggle('now', s.fill > 0 && s.fill < 1);
     // Average power of each interval of the set, centred in its segment.
     (seg.children[2] as HTMLElement).textContent = p.avgs?.[i] ?? '';
   });
