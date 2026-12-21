@@ -1,0 +1,163 @@
+# Screenshot check, on every pull request: Trainic in ?sim, screen by screen, compared with the
+# approved baselines in tests/visual/baselines, plus checks for a small gauge and for parts cut
+# off or overlapping. A changed screen shows up in a PR comment, before and after.
+# To approve changed screens, add the `update-screenshots` label: this run then saves them as
+# the new baselines in a commit on the PR branch (Files changed shows each image before/after).
+# Details: tests/visual/README.md
+name: Screenshots
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+
+permissions:
+  contents: write # push new baselines (label) and the comment's images (screenshot-diffs branch)
+  pull-requests: write # the comment, and taking the label off
+  statuses: write # the result on the baselines commit, which starts no run of its own
+
+concurrency:
+  group: screenshots-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  screenshots:
+    if: github.event.action != 'labeled' || github.event.label.name == 'update-screenshots'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Always the same browser and fonts, so screenshots only change when Trainic does.
+    # Keep the version equal to @playwright/test in package.json.
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-noble
+      options: --ipc=host
+    env:
+      UPDATE: ${{ github.event.action == 'labeled' }}
+      PR: ${{ github.event.pull_request.number }}
+      SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+    steps:
+      - name: Install git
+        run: command -v git || (apt-get update -qq && apt-get install -y -qq git >/dev/null)
+
+      - uses: actions/checkout@v4
+        with:
+          # The branch itself (not a merge commit), so new baselines can be pushed to it.
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Take and compare the screenshots
+        id: shots
+        env:
+          HOME: /root
+        run: |
+          if [ "$UPDATE" = "true" ]; then
+            npx playwright test --update-snapshots=changed
+          else
+            npx playwright test
+          fi
+
+      - name: Save the new baselines on the PR branch
+        id: baselines
+        if: always() && env.UPDATE == 'true' && env.SAME_REPO == 'true'
+        env:
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add tests/visual/baselines
+          if git diff --cached --quiet; then
+            echo "changed=0" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=$(git diff --cached --name-only | wc -l)" >> "$GITHUB_OUTPUT"
+            git commit -q -m "Update screenshot baselines"
+            git push -q origin "HEAD:refs/heads/$BRANCH"
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Build the comment
+        id: report
+        if: always() && hashFiles('test-results/results.json') != ''
+        run: echo "images=$(node tests/visual/report.mjs shots-images)" >> "$GITHUB_OUTPUT"
+
+      - name: Publish the comment's pictures
+        id: pictures
+        if: always() && env.UPDATE != 'true' && env.SAME_REPO == 'true' && steps.report.outputs.images != '0' && steps.report.outputs.images != ''
+        env:
+          RUN: ${{ github.run_id }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git fetch -q --depth=1 origin screenshot-diffs; then
+            git worktree add -q /tmp/diffs FETCH_HEAD
+          else
+            git worktree add -q --detach /tmp/diffs
+            git -C /tmp/diffs checkout -q --orphan screenshot-diffs
+            git -C /tmp/diffs rm -rfq .
+          fi
+          mkdir -p "/tmp/diffs/pr-$PR/$RUN"
+          cp shots-images/* "/tmp/diffs/pr-$PR/$RUN/"
+          cd /tmp/diffs
+          git add -A
+          git commit -q -m "Screenshots for PR #$PR (run $RUN)"
+          git push -q origin HEAD:refs/heads/screenshot-diffs
+          echo "base=https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/$(git rev-parse HEAD)/pr-$PR/$RUN" >> "$GITHUB_OUTPUT"
+
+      - name: Comment on the PR
+        if: always() && env.SAME_REPO == 'true' && steps.shots.outcome != 'skipped'
+        uses: actions/github-script@v7
+        env:
+          BASE: ${{ steps.pictures.outputs.base }}
+          SHOTS: ${{ steps.shots.outcome }}
+          CHANGED: ${{ steps.baselines.outputs.changed }}
+          SHA: ${{ steps.baselines.outputs.sha }}
+        with:
+          script: |
+            const fs = require('fs');
+            const { owner, repo } = context.repo;
+            const issue_number = context.payload.pull_request.number;
+            const marker = '<!-- trainic-screenshots -->';
+            let body = fs.existsSync('shots-comment.md') ? fs.readFileSync('shots-comment.md', 'utf8') : `${marker}\n## Screenshot check\n\nThe check didn't run to the end: see the run log.\n`;
+            body = body.replaceAll('{{BASE}}', process.env.BASE);
+            if (process.env.UPDATE === 'true') {
+              const n = Number(process.env.CHANGED || 0);
+              const saved = n
+                ? `**${n} baseline${n > 1 ? 's' : ''} updated** in ${process.env.SHA.slice(0, 7)}. Files changed shows each one before and after (2-up, swipe, onion skin).`
+                : '**Baselines checked:** none needed a change.';
+              const layout = body.split('**Layout problems**')[1];
+              const rest = process.env.SHOTS === 'success' ? '' : `\n\nStill failing: the layout problems below need a fix in the code.\n\n**Layout problems**${layout ?? ' (see the run log)'}`;
+              body = `${marker}\n## Screenshot check\n\n${saved}${rest}`;
+            }
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number, per_page: 100 });
+            const mine = comments.find((c) => c.body?.includes(marker));
+            const allGood = process.env.SHOTS === 'success' && process.env.UPDATE !== 'true';
+            if (mine) await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body });
+            else if (!allGood) await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            if (process.env.UPDATE === 'true') {
+              await github.rest.issues.removeLabel({ owner, repo, issue_number, name: 'update-screenshots' }).catch(() => undefined);
+              // A commit pushed by this run starts no run of its own: give it this run's result.
+              if (process.env.SHA && Number(process.env.CHANGED || 0)) {
+                await github.rest.repos.createCommitStatus({
+                  owner, repo, sha: process.env.SHA, context: 'Screenshots',
+                  state: process.env.SHOTS === 'success' ? 'success' : 'failure',
+                  description: process.env.SHOTS === 'success' ? 'Baselines updated, all checks pass' : 'Layout problems left',
+                  target_url: `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`,
+                });
+              }
+            }
+
+      - name: Keep the full report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshot-report
+          path: |
+            playwright-report
+            test-results
+          retention-days: 14
