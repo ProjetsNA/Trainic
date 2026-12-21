@@ -248,6 +248,10 @@ export type CalStep =
 let calibrating = false;
 let calListener: ((s: CalStep) => void) | null = null;
 let calTimer: ReturnType<typeof setTimeout> | undefined;
+/** Bytes the trainer sent beyond what FTMS defines for a spin-down, in hex: kept in case it reports a value of its own. */
+let calExtra: string[] = [];
+export const calibrationExtra = (): string | null => (calExtra.length ? calExtra.join(' | ') : null);
+const hex = (v: DataView, from: number) => Array.from(new Uint8Array(v.buffer, v.byteOffset + from, v.byteLength - from), (b) => b.toString(16).padStart(2, '0')).join(' ');
 
 /** When the trainer was last calibrated, for the notice before a ride. 'self' = it calibrates itself. */
 export function lastCalibration(): number | 'self' | null {
@@ -280,6 +284,7 @@ export async function calibrate(onStep: (s: CalStep) => void): Promise<void> {
   }
   if (!cp) return onStep({ step: 'nocontrol' });
   calibrating = true;
+  calExtra = [];
   calListener = onStep;
   calTimer = setTimeout(() => calReport({ step: 'failed' }), 120_000);
   try {
@@ -318,6 +323,7 @@ function onControlAnswer(v: DataView): void {
     return;
   }
   if (!calibrating || v.byteLength < 3 || v.getUint8(0) !== 0x80 || v.getUint8(1) !== 0x13) return;
+  if (v.byteLength > 7) calExtra.push(`cp: ${hex(v, 7)}`);
   const result = v.getUint8(2);
   if (result === 0x02) return calReport({ step: 'unsupported' });
   if (result !== 0x01) return calReport({ step: 'failed' });
@@ -327,6 +333,7 @@ function onControlAnswer(v: DataView): void {
 // Fitness Machine Status 0x14: spin down status (1 requested, 2 success, 3 error, 4 stop pedaling).
 function onMachineStatus(v: DataView): void {
   if (!calibrating || v.byteLength < 2 || v.getUint8(0) !== 0x14) return;
+  if (v.byteLength > 2) calExtra.push(`status: ${hex(v, 2)}`);
   const status = v.getUint8(1);
   if (status === 0x02) calReport({ step: 'done' });
   else if (status === 0x03) calReport({ step: 'failed' });

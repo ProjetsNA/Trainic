@@ -27,12 +27,6 @@ export function screenMarkup(withBattery: boolean): string {
       <div class="phone-next" data-next hidden><span class="phone-next-label">Next</span><span class="pill" data-next-pill></span><b data-next-len></b><span class="phone-next-when" data-next-when></span></div>
       <div class="phone-time" data-time>0:00</div>
       <div class="phone-status" data-status></div>
-      <div class="phone-cal" data-cal hidden>
-        <div class="cal-label">Calibration</div>
-        <div class="cal-big" data-cal-big></div>
-        <div class="cal-main" data-cal-main></div>
-        <div class="cal-sub" data-cal-sub></div>
-      </div>
       ${withBattery ? `<div class="phone-awake" data-awake hidden>Tap the screen to keep it on</div>
       <div class="phone-full" data-full hidden>Full screen: Share ⬆︎ › Add to Home Screen, then open Trainic from there</div>` : ''}
       <div class="pause-sign phone-pause" data-pause hidden><span></span><span></span></div>
@@ -58,13 +52,6 @@ export function mountScreen(root: HTMLElement, withBattery: boolean): (d: Screen
     q('[data-time]').textContent = d.time;
     q('[data-pause]').hidden = !d.paused;
     q('.phone').classList.toggle('paused', d.paused);
-    q('.phone').classList.toggle('calibrating', !!d.cal);
-    q('[data-cal]').hidden = !d.cal;
-    if (d.cal) {
-      q('[data-cal-big]').textContent = d.cal.big;
-      q('[data-cal-main]').textContent = d.cal.main;
-      q('[data-cal-sub]').textContent = d.cal.sub;
-    }
     renderProgress(q('[data-prog]'), d.progress);
     q('[data-line]').textContent = d.line;
     q('[data-block]').textContent = d.block;

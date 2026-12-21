@@ -284,6 +284,15 @@ body.mini {
 .history-list li .sent { color: #22c55e; white-space: nowrap; }
 .history-list .delete-ride { min-width: 2.2em; color: var(--muted); }
 .history-list .delete-ride:hover, .history-list .delete-ride.confirm { color: #fff; background: #b91c1c; border-color: #b91c1c; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.tabs button { background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); padding: 6px 14px; font: inherit; cursor: pointer; }
+.tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
+.tabs small { opacity: 0.6; margin-left: 4px; }
+.cal-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 4px 0; }
+.cal-head b { color: var(--text); }
+.history-list li.unusual { background: rgba(245, 158, 11, 0.08); }
+.history-list .flag { color: #f59e0b; font-size: 0.85em; border: 1px solid #f59e0b; border-radius: 10px; padding: 1px 8px; }
+.history-list li .nums.failed { color: #ef4444; }
 .unfinished { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 14px; border: 1px solid #eab308; border-radius: 10px; }
 .unfinished span { flex: 1; }
 .unfinished .ghost.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
@@ -431,13 +440,6 @@ kbd { min-width: 3.2em; text-align: center; padding: 2px 6px; border: 1px solid 
 @media (max-height: 760px) { #library-list .lib-item small { -webkit-line-clamp: 1; } #library-list .lib-item { padding: 6px 12px; } }
 
 /* ---------- Calibration offer at 10 min (design B: takeover, dashboard dimmed) ---------- */
-.dash.calibrating > :not(.cal-overlay) { opacity: 0.15; }
-.cal-overlay { position: absolute; inset: 0; z-index: 6; pointer-events: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; }
-.cal-label { color: var(--muted); font-size: clamp(16px, 2.6vh, 24px); }
-.cal-big { font-size: clamp(64px, 16vh, 140px); font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
-.cal-big:empty { display: none; }
-.cal-main { font-size: clamp(18px, 3.2vh, 30px); font-weight: 600; }
-.cal-sub { color: var(--muted); font-size: clamp(14px, 2.4vh, 22px); }
 
 /* ---------- How to use Trainic ---------- */
 .info-btn { width: 40px; height: 40px; border-radius: 50%; padding: 0; font-size: 1.2rem; line-height: 1; }
@@ -469,12 +471,10 @@ kbd { min-width: 3.2em; text-align: center; padding: 2px 6px; border: 1px solid 
 .phone-bat { position: absolute; top: 14px; right: 22px; }
 .phone-bat + .phone-line { padding-right: 70px; } /* room for the battery */
 
-/* Phone + Mini: session numbers under each value, calibration screen. */
+/* Phone + Mini: session numbers under each value. */
 .phone-power small { font-size: min(6vw, 3.4vh); color: var(--muted); margin-top: 6px; font-weight: 600; }
 .phone-power.lit small { color: rgba(255, 255, 255, 0.8); }
 .phone-row .phone-sub { margin-top: 4px; font-weight: 600; }
-.phone.calibrating > :not(.phone-cal) { opacity: 0.15; }
-.phone-cal { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; padding: 16px; }
 /* Mini: the same numbers in a small strip, three values side by side.
    No workout name or block text (the bar above says it already). */
 body.mini .phone {
@@ -498,9 +498,6 @@ body.mini .phone-next { grid-area: next; font-size: 11px; padding: 3px 8px; gap:
 body.mini .phone-next .pill { font-size: 10px; padding: 1px 6px; }
 body.mini .phone-time { grid-area: time; font-size: 15px; text-align: right; align-self: center; }
 body.mini .phone-next[hidden] + .phone-time { grid-column: 1 / -1; text-align: center; }
-body.mini .cal-big { font-size: 28px; }
-body.mini .cal-main { font-size: 14px; }
-body.mini .cal-sub, body.mini .cal-label { font-size: 11px; }
 /* Mini, tight (picked option B): less empty space in each square. */
 body.mini .phone { padding: 3px; gap: 3px; }
 body.mini .phone-row div, body.mini .phone-power { padding: 1px 2px; border-radius: 6px; }
