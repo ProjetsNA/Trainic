@@ -1111,6 +1111,8 @@ function renderRide(): void {
   };
   sendScreen(screen);
   updateMini(screen);
+  // Screenshot checks (tests/visual) read this to draw the phone and the Mini window.
+  if (simEnabled()) (window as { trainicScreen?: ScreenState }).trainicScreen = screen;
 }
 
 /** The step after the one under way (or free ride once the plan ends), for the phone. */

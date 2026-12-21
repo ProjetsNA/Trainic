@@ -2,3 +2,7 @@ node_modules
 dist
 .vercel
 .DS_Store
+test-results
+playwright-report
+shots-comment.md
+shots-images
