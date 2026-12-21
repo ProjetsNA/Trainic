@@ -47,8 +47,6 @@ async function prepare(page: Page): Promise<void> {
       postMessage() { /* not used */ }
     }
     (window as unknown as { Worker: unknown }).Worker = PageTicker;
-    // No calibration offer at 10 min (it would stop the simulated ride).
-    if (!localStorage.getItem('trainic.settings')) localStorage.setItem('trainic.settings', JSON.stringify({ autoCalibrate: false }));
   });
   // Paused from the start: time moves only when a check lets the clock run.
   await page.clock.install({ time: new Date(START.getTime() - 1000) });
