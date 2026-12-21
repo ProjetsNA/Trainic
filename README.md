@@ -19,6 +19,10 @@ To ride a workout, export it from Nolio (open the workout, "..." > Exporter > .z
 
 A link can also carry the workout: `#w=<the file, base64url>`. Opening it shows "Today's workout" ready to start (Claude builds these links from Nolio).
 
+## Screenshot checks
+
+Every pull request takes screenshots of Trainic in `?sim` (home, ride, menu, pause, Quit, History, Settings; MacBook, small window, phone, Mini) and compares them with the approved ones in `tests/visual/baselines`. It also fails if the gauge gets small or anything is cut off or overlaps. Changed screens show up on the PR, before and after. To approve them, add the `update-screenshots` label to the PR. Details: [tests/visual/README.md](tests/visual/README.md).
+
 ## How it works
 
 - `src/ble.ts`: trainer (FTMS, or Cycling Power as a fallback) and heart rate strap over Web Bluetooth, with auto-reconnect.
