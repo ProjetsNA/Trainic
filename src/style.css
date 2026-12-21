@@ -588,3 +588,12 @@ body.mini .phone-row .phone-sub { margin: 0; }
 body.mini .phone-next { grid-column: 1; grid-row: 3; font-size: 9px; justify-self: center; z-index: 1; }
 body.mini .phone-next-when { display: none; }
 body.mini .phone-time { grid-column: 3; grid-row: 3; justify-self: center; }
+body.mini .phone-gauge .gauge { max-width: 100%; }
+body.mini .phone-next[hidden] + .phone-time { grid-column: 3; text-align: center; }
+/* Phone: HR and rpm kept small, so the gauge gets the room. */
+.phone:not(body.mini .phone) { gap: 8px; }
+.phone-row div { padding: 6px; }
+.phone-row span { font-size: min(11vw, 6.5vh); }
+.phone-row small { font-size: 0.8rem; }
+.phone-next { padding: 8px 14px; font-size: 1.1rem; }
+.phone-time { font-size: 1.8rem; }

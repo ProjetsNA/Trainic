@@ -20,9 +20,9 @@ const MINI = { width: 340, height: 135 };
 // window height. When this was written it was 35-38% (MacBook and small window, short and
 // 12-line plans); the 10-block bug of PR 25 had squeezed it to about a third of that.
 const GAUGE_MIN_SHARE = 0.3;
-// Phone and Mini: the power number's height in px.
-const PHONE_POWER_MIN_PX = 90;
-const MINI_POWER_MIN_PX = 40;
+// Phone and Mini: the power gauge's height in px.
+const PHONE_POWER_MIN_PX = 200; // height of the phone's power gauge (214-233 px when it replaced the number)
+const MINI_POWER_MIN_PX = 90; // height of the Mini's power gauge (about 100 px)
 
 const START = new Date('2026-12-15T07:00:00-05:00'); // a Tuesday morning
 
@@ -81,7 +81,6 @@ async function settle(page: Page): Promise<void> {
 // Problems already known when a screen got its checks, waiting for their fix. They are
 // listed on the run (as notes) instead of failing it. Delete a line once its fix lands.
 const KNOWN: { shots: RegExp; problem: RegExp; why: string }[] = [
-  { shots: /^mini-/, problem: /cut off by .*: b\.seg-avg/, why: 'Mini: the interval averages are taller than the 10 px interval bar' },
 ];
 
 /** Screenshot plus the layout checks, all soft: one run lists every problem. */
@@ -117,8 +116,8 @@ async function checkPhoneAndMini(page: Page, shot: string): Promise<void> {
     await p.evaluate((s) => (window as unknown as { showScreen: (s: unknown) => void }).showScreen(s), state);
     await p.evaluate(() => document.fonts.ready);
     await check(p, `${kind}-${shot}`, 'main', ['[data-pause]', '[data-cal]']);
-    const power = await boxOf(p, '[data-power]');
-    expect.soft(power?.h ?? 0, `${kind}-${shot}: power number is ${Math.round(power?.h ?? 0)} px high (min ${min})`).toBeGreaterThanOrEqual(min);
+    const power = await boxOf(p, '[data-gauge] svg');
+    expect.soft(power?.h ?? 0, `${kind}-${shot}: power gauge is ${Math.round(power?.h ?? 0)} px high (min ${min})`).toBeGreaterThanOrEqual(min);
     await p.close();
   }
 }
