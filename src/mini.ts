@@ -4,7 +4,7 @@
 // without the battery, the workout name or the block text.
 // A click on it pauses or lifts the pause, like a tap on the phone.
 
-import { LAYOUT, mountScreen } from './screen';
+import { mountScreen } from './screen';
 import type { ScreenState } from './remote';
 
 interface DocumentPictureInPicture {
@@ -36,7 +36,7 @@ export async function openMini(onTap: () => void, quickClose?: () => void): Prom
       /* cross-origin sheet, skip */
     }
   }
-  win.document.body.className = `mini ${LAYOUT}`;
+  win.document.body.className = 'mini';
   const root = win.document.createElement('main');
   win.document.body.append(root);
   update = mountScreen(root, false);

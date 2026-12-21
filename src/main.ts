@@ -14,7 +14,6 @@ const beep = (kind: 'soon' | 'now') => { beepHere(kind); sendBeep(kind); };
 import { LIBRARY } from './library';
 import { onPhonePause, sendBeep, sendScreen, sharingWasOn, startSharing, type BlockProgress, type NextStep, type ScreenState } from './remote';
 import { renderProgress } from './progress';
-import { LAYOUT } from './screen';
 import { renderBattery, watchBattery } from './battery';
 import { detectBlocks } from './blocks';
 import { attachChartHover, attachLiveChartHover, refreshChartHover, type HoverState } from './hover';
@@ -249,8 +248,6 @@ function showBanner(text: string, actions: [string, () => void][] = []): void {
   }));
   banner.hidden = false;
 }
-
-document.body.classList.add(LAYOUT);
 
 const hideBanner = () => ($('banner').hidden = true);
 
@@ -968,19 +965,23 @@ function startRide(plan: Workout | null, resumeFrom?: RideData): void {
   renderRide();
 }
 
-// The plan list fills its whole column, down to the heart rate: as many whole blocks as fit.
-// Blocks already done leave from the top first, so the one under way stays in view; then
-// the last ones leave from the bottom. No block is ever cut in half.
+// The plan list: the block under way and up to 9 after it, as many whole blocks as fit
+// its box (the top half of the left column). Blocks already done leave from the top first,
+// so the one under way stays in view. No block is ever cut in half.
+const LIST_ROWS = 10;
 function fitBlockList(): void {
   const list = $('block-list');
   const rows = [...list.querySelectorAll<HTMLElement>('li')];
   rows.forEach((r) => (r.hidden = false));
   list.scrollTop = 0;
-  const current = rows.findIndex((r) => r.classList.contains('current'));
-  const over = () => list.scrollHeight > list.clientHeight + 1;
+  const current = Math.max(0, rows.findIndex((r) => r.classList.contains('current')));
   let top = 0;
-  while (over() && top < current) rows[top++].hidden = true;
   let bottom = rows.length - 1;
+  // Done blocks first, then the far end of the plan, until 10 are left.
+  while (bottom - top + 1 > LIST_ROWS && top < current) rows[top++].hidden = true;
+  while (bottom - top + 1 > LIST_ROWS) rows[bottom--].hidden = true;
+  const over = () => list.scrollHeight > list.clientHeight + 1;
+  while (over() && top < current) rows[top++].hidden = true;
   while (over() && bottom > Math.max(top, current)) rows[bottom--].hidden = true;
 }
 

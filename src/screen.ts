@@ -8,9 +8,6 @@ import { createGauge } from './gauge';
 import type { Settings } from './settings';
 import type { ScreenState } from './remote';
 
-// Mock variants while Nicolas picks (?v=a or ?v=b); the pick stays, the other goes.
-export const LAYOUT = new URLSearchParams(location.search).get('v') === 'b' ? 'v-b' : 'v-a';
-
 export function screenMarkup(withBattery: boolean): string {
   return `
     <div class="phone">
