@@ -1,5 +1,5 @@
 # Ride scenarios, on every pull request: Trainic in ?sim on a fake clock, checking what the
-# app does (ERG targets, pauses, quit, resume, .fit, pedal to start). About a minute.
+# app does (ERG targets, pauses, quit, resume, .fit, no auto start). About a minute.
 # Details: tests/scenarios/README.md
 name: Ride scenarios
 

@@ -12,7 +12,7 @@
 | Sprint | red flash 3 s before, ERG off during the 30 s at 160%, back on after |
 | Quit | a few seconds isn't saved, under 5 min discards at once, over 5 min asks twice |
 | Reload mid-ride | "Leave site?" warning, Continue from History at the same time and block, intensity kept |
-| Pedal to start | starts after 3 s, not before; no new ride until a still moment after Save |
+| No auto start | 30 s of pedalling on home starts nothing; one click on the tile starts the ride |
 | Session without steps | name and time left, laps |
 | Long workout (1h50, 12 lines) | blocks on target, plan list ≤ 10 rows with the current one in view |
 | 3 h free ride | keeps recording, distance sane, .fit has every second |

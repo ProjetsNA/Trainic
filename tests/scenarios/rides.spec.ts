@@ -309,24 +309,15 @@ test('leaving mid-ride warns; after a reload the ride can be continued where it 
   expect(await seconds(page)).toBeGreaterThanOrEqual(625);
 });
 
-test('pedal to start: 3 s of pedalling on home starts the workout of the day; no restart after saving', async ({ page }) => {
+test('no auto start: pedalling on home never starts a ride, one click does', async ({ page }) => {
   await open(page, link(SHORT));
-  await expect(page.locator('#ready-start')).toHaveText('Pedal to start · VO2 3x5');
   await setSim(page, { simCoast: false });
-  await ride(page, 2);
-  await expect(page.locator('#home')).toBeVisible(); // not before 3 s
-  await ride(page, 3);
+  await ride(page, 30);
+  await expect(page.locator('#home')).toBeVisible();
+  await expect(page.locator('#ride')).toBeHidden();
+  await page.locator('#today').click();
   await expect(page.locator('#ride')).toBeVisible();
   await expect(page.locator('#workout-line')).toContainText('VO2 3x5');
-  await ride(page, 6 * 60);
-  await quitAndSave(page);
-  // Still pedalling after Save: stays on home until a still moment.
-  await ride(page, 10);
-  await expect(page.locator('#home')).toBeVisible();
-  await expect(page.locator('#ready-start')).toContainText('Stop pedalling');
-  await setSim(page, { simCoast: true });
-  await ride(page, 13); // 10 s still, plus the sim's 1 s reading and the 250 ms home tick
-  await expect(page.locator('#ready-start')).toContainText('Pedal to start');
 });
 
 test('session without steps rides as a free ride under its name, with laps', async ({ page }) => {

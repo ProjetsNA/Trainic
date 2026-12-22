@@ -566,7 +566,6 @@ const openSettings = () => {
   $<HTMLInputElement>('resistance').value = String(settings.resistance);
   $<HTMLInputElement>('hrgauge').checked = settings.hrGauge;
   $<HTMLInputElement>('rpmgauge').checked = settings.rpmGauge;
-  $<HTMLInputElement>('autostart').checked = settings.autoStart !== false;
   $('reconnect-note').textContent = ble.canAutoReconnect()
     ? 'Trainer and strap reconnect by themselves when Trainic opens.'
     : 'Chrome needs a click to connect the trainer and strap. To skip it, turn on chrome://flags/#enable-web-bluetooth-new-permissions-backend and restart Chrome.';
@@ -628,7 +627,6 @@ function runCalibration(status: (text: string) => void): void {
       spinS: ok && coastAt !== null ? Math.round((performance.now() - coastAt) / 100) / 10 : null,
       raw: calibrationExtra(),
     });
-    autoArmed = false; // no ride from the pedalling just done: wait for a still moment first
     renderCalibrations();
   };
   calibrate((s) => {
@@ -755,7 +753,6 @@ $<HTMLDialogElement>('settings').addEventListener('close', () => {
     resistance: Number($<HTMLInputElement>('resistance').value),
     hrGauge: $<HTMLInputElement>('hrgauge').checked,
     rpmGauge: $<HTMLInputElement>('rpmgauge').checked,
-    autoStart: $<HTMLInputElement>('autostart').checked,
     shortcutsOff: [...document.querySelectorAll<HTMLInputElement>('#shortcut-list input')]
       .filter((b) => !b.checked)
       .map((b) => b.dataset.shortcut as ShortcutId),
@@ -966,8 +963,6 @@ function startRide(plan: Workout | null, resumeFrom?: RideData): void {
   lastHr = null;
   primeAudio();
   hideBanner();
-  autoArmed = false;
-  stillSince = null;
   $('home').hidden = true;
   $('ride').hidden = false;
   recorder = new Recorder(renderRide, () => settings.weight, resumeFrom);
@@ -1567,46 +1562,9 @@ document.addEventListener('visibilitychange', () => {
 // Keep the numbers moving even between sensor updates.
 setInterval(() => recorder && renderRide(), 500);
 
-// ---------- Hands-free start ----------
-// On the home screen, pedalling for 3 s starts the ride: the workout the Workout of the
-// day tile shows, else a free ride. Right after a ride it waits for the pedals to stop
-// for 10 s first, so a cool-down on the home screen never starts a new ride.
-const AUTO_START_MS = 3000;
-const REARM_MS = 10_000;
-let autoArmed = true;
-let pedalSince: number | null = null;
-let stillSince: number | null = performance.now();
-
-function pedalling(): boolean {
-  return (getReading('cadence') ?? 0) > 0 || (getReading('power') ?? 0) > 0;
-}
-
-function autoStartPlan(): Workout | null {
-  return shownWorkout();
-}
-
-function canAutoStart(): boolean {
-  return settings.autoStart !== false && autoArmed && !recorder && !$('home').hidden && !loadDraft()
-    && !document.querySelector('dialog[open]') && (simEnabled() || ble.status('trainer') === 'on');
-}
-
-function tickHome(): void {
-  if (recorder || $('home').hidden) return;
-  const now = performance.now();
-  if (pedalling()) {
-    stillSince = null;
-    pedalSince ??= now;
-  } else {
-    pedalSince = null;
-    stillSince ??= now;
-    if (now - stillSince >= REARM_MS) autoArmed = true;
-  }
-  if (pedalSince !== null && canAutoStart() && now - pedalSince >= AUTO_START_MS) {
-    startRide(autoStartPlan());
-    return;
-  }
-  renderReady();
-}
+// ---------- Before a ride ----------
+// The ride never starts by itself: one click on a tile starts it, so you can wake the
+// trainer or clip in first. What could go wrong is said on home and in the first 30 s.
 
 /** What could go wrong in this ride, said before it starts: no HR strap, calibration overdue. */
 function preRideNotes(): string[] {
@@ -1629,19 +1587,13 @@ function preRideNotes(): string[] {
 const CAL_DUE_DAYS = 14;
 
 function renderReady(): void {
-  let start = '';
-  if (settings.autoStart !== false && (simEnabled() || ble.status('trainer') === 'on')) {
-    start = autoArmed ? `Pedal to start · ${autoStartPlan()?.name ?? 'Free ride'}` : 'Stop pedalling for a moment to start another ride';
-  }
   const notes = preRideNotes();
-  $('ready-start').textContent = start;
-  $('ready-start').hidden = !start;
   $('ready-notes').replaceChildren(...notes.map((t) => {
     const el = document.createElement('span');
     el.textContent = t;
     return el;
   }));
-  $('ready').hidden = !start && !notes.length;
+  $('ready').hidden = !notes.length;
 }
 
 // On the ride screen: the same notes again for the first 30 s, then gone.
@@ -1652,7 +1604,7 @@ function renderRideNotes(seconds: number): void {
   if (notes.length) $('ride-notes').textContent = notes.map((t) => `⚠ ${t}`).join('\n');
 }
 
-setInterval(tickHome, 250);
+setInterval(() => !recorder && !$('home').hidden && renderReady(), 250);
 
 // ---------- Start ----------
 
